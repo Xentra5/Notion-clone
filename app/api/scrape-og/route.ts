@@ -1,29 +1,95 @@
+import dns from "dns/promises";
+import net from "net";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { checkRateLimit } from "@/lib/ratelimit";
 
-// ─── SSRF Protection: Block private/internal IP ranges ───────────────────────
+// ─── SSRF Protection: Block private/internal IP ranges & DNS rebinding ───────
 
-/**
- * Blocks requests to RFC1918 private ranges, loopback, link-local, and
- * cloud metadata endpoints (AWS 169.254.169.254, GCP, etc.) to prevent
- * Server-Side Request Forgery (SSRF) attacks.
- */
-const BLOCKED_PATTERNS = [
-  /^localhost$/i,
-  /^127\./,
-  /^10\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^192\.168\./,
-  /^169\.254\./,     // link-local / AWS metadata
-  /^::1$/,           // IPv6 loopback
-  /^fd[0-9a-f]{2}:/i, // IPv6 ULA (unique local)
-  /^0\./,            // 0.0.0.0/8
-  /^[^.]+$/,         // bare hostnames with no dots (internal DNS)
-];
+function isPrivateIpAddress(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase();
+  if (normalized.startsWith("::ffff:")) {
+    return isPrivateIpAddress(normalized.slice(7));
+  }
 
-function isBlockedHost(hostname: string): boolean {
-  return BLOCKED_PATTERNS.some((pattern) => pattern.test(hostname));
+  const version = net.isIP(normalized);
+  if (version === 4) {
+    const parts = normalized.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true; // 0.0.0.0/8, 10.0.0.0/8, 127.0.0.0/8
+    if (a === 169 && b === 254) return true;            // 169.254.0.0/16 (link-local / cloud metadata)
+    if (a === 172 && b >= 16 && b <= 31) return true;   // 172.16.0.0/12
+    if (a === 192 && b === 168) return true;            // 192.168.0.0/16
+    if (a === 100 && b >= 64 && b <= 127) return true;  // 100.64.0.0/10 (CGNAT)
+    if (a >= 224) return true;                          // Multicast / reserved
+    return false;
+  }
+
+  if (version === 6) {
+    if (normalized === "::" || normalized === "::1") return true;
+    if (normalized.startsWith("fe80:") || normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+    if (normalized.startsWith("ff")) return true;
+    return false;
+  }
+
+  return true;
+}
+
+async function assertSafePublicUrl(urlStr: string): Promise<URL> {
+  const parsed = new URL(urlStr);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http and https URLs are allowed");
+  }
+  const hostname = parsed.hostname.replace(/^\[|\]$/g, "");
+  if (!hostname || hostname.toLowerCase() === "localhost" || !hostname.includes(".")) {
+    if (net.isIP(hostname) === 0) {
+      throw new Error("URL not allowed");
+    }
+  }
+
+  if (net.isIP(hostname) !== 0) {
+    if (isPrivateIpAddress(hostname)) throw new Error("URL not allowed");
+    return parsed;
+  }
+
+  const records = await dns.lookup(hostname, { all: true });
+  if (!records || records.length === 0) {
+    throw new Error("DNS resolution failed");
+  }
+  for (const rec of records) {
+    if (isPrivateIpAddress(rec.address)) {
+      throw new Error("URL not allowed");
+    }
+  }
+  return parsed;
+}
+
+async function readBodyCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done || !value) break;
+      const remaining = maxBytes - total;
+      const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+      chunks.push(slice);
+      total += slice.byteLength;
+      if (total >= maxBytes) break;
+    }
+  } finally {
+    await reader.cancel().catch(() => null);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    merged.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(merged);
 }
 
 // ─── Handler ──────────────────────────────────────────────────────────────────
@@ -53,53 +119,44 @@ export async function GET(request: NextRequest) {
     formattedUrl = `https://${formattedUrl}`;
   }
 
-  // 3. Parse and validate the URL
-  let parsed: URL;
   try {
-    parsed = new URL(formattedUrl);
-  } catch {
-    return NextResponse.json({ error: "Invalid URL" }, { status: 400 });
-  }
-
-  // 4. SSRF guard — block internal hosts
-  if (isBlockedHost(parsed.hostname)) {
-    return NextResponse.json({ error: "URL not allowed" }, { status: 400 });
-  }
-
-  // 5. Protocol guard — only http/https allowed
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    return NextResponse.json({ error: "Only http and https URLs are allowed" }, { status: 400 });
+    await assertSafePublicUrl(formattedUrl);
+  } catch (err) {
+    return NextResponse.json({ error: (err as Error).message || "URL not allowed" }, { status: 400 });
   }
 
   try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    let currentUrl = formattedUrl;
+    let res: Response | null = null;
 
-    const res = await fetch(formattedUrl, {
-      signal: controller.signal,
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
-      redirect: "follow",
-    });
-    clearTimeout(timeoutId);
+    // Manually follow at most 3 redirects, validating every hop against SSRF
+    for (let hop = 0; hop <= 3; hop++) {
+      await assertSafePublicUrl(currentUrl);
+      res = await fetch(currentUrl, {
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          "User-Agent":
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        },
+        redirect: "manual",
+      });
 
-    // Guard against redirect-based SSRF (e.g. external URL redirecting to metadata endpoint)
-    const finalUrl = res.url ? new URL(res.url) : parsed;
-    if (isBlockedHost(finalUrl.hostname)) {
-      return NextResponse.json({ error: "URL not allowed" }, { status: 400 });
+      if (res.status >= 300 && res.status < 400) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        currentUrl = new URL(location, currentUrl).toString();
+        continue;
+      }
+      break;
     }
 
-    if (!res.ok) {
+    if (!res || !res.ok) {
       return NextResponse.json(getFallbackMetadata(formattedUrl));
     }
 
-    // Read at most 1 MB of HTML to prevent memory attacks
-    const rawText = await res.text();
-    const html = rawText.slice(0, 1_000_000);
-    const metadata = parseOgMetadata(html, formattedUrl);
+    const html = await readBodyCapped(res, 1_000_000);
+    const metadata = parseOgMetadata(html, currentUrl);
 
     return NextResponse.json(metadata);
   } catch (error) {
@@ -133,7 +190,8 @@ function parseOgMetadata(html: string, urlStr: string) {
   const title = getMeta("og:title") || getMeta("twitter:title") || docTitle || domain;
   const description =
     getMeta("og:description") || getMeta("description") || getMeta("twitter:description") || "";
-  const image = getMeta("og:image") || getMeta("twitter:image") || "";
+  const rawImage = getMeta("og:image") || getMeta("twitter:image") || "";
+  const image = /^https?:\/\//i.test(rawImage) ? rawImage : "";
   const siteName = getMeta("og:site_name") || domain;
   const favicon = `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
 

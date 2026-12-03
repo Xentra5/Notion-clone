@@ -8,12 +8,14 @@ export const stripe = new Stripe(process.env.STRIPE_API_KEY || "dummy_key_for_bu
 export async function createStripeCheckoutSession({
   userId,
   userEmail,
+  plan,
   priceId,
   successUrl,
   cancelUrl,
 }: {
   userId: string;
   userEmail: string;
+  plan: "pro" | "ultimate";
   priceId: string;
   successUrl: string;
   cancelUrl: string;
@@ -37,6 +39,8 @@ export async function createStripeCheckoutSession({
     cancel_url: cancelUrl,
     metadata: {
       userId,
+      userEmail: userEmail.toLowerCase(),
+      plan,
     },
   });
 

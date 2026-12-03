@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Page from "@/lib/models/page";
+import User from "@/lib/models/user";
 import { searchDuckDuckGo } from "@/lib/duckduckgo";
 import { serverCache, hashQuery } from "@/lib/cache";
 import { checkRateLimit } from "@/lib/ratelimit";
@@ -92,6 +93,26 @@ export async function POST(request: NextRequest) {
     const providedTitle = typeof pageTitle === "string" && pageTitle.trim() ? pageTitle.trim() : "";
     const providedContent = typeof pageContent === "string" && pageContent.trim() ? pageContent.trim() : "";
 
+    const userEmail = session.user.email.toLowerCase();
+    await connectToDatabase();
+    const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
+    if (userDoc && userDoc.plan === "free") {
+      const incremented = await User.findOneAndUpdate(
+        { email: userEmail, plan: "free", aiUsageCount: { $lt: 3 } },
+        { $inc: { aiUsageCount: 1 } },
+        { returnDocument: "after" }
+      );
+      if (!incremented) {
+        return NextResponse.json(
+          {
+            error: "You have reached your 3 free AI queries on the Free tier. Upgrade to Pro for unlimited AI.",
+            quotaExceeded: true,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     // ─── 1. Check AI Response In-Memory Cache ───────────────────────────────
     const queryHash = hashQuery(
       `${session.user.email}:${activePageId || "workspace"}:${q}:${providedContent ? hashQuery(providedContent) : ""}`
@@ -127,12 +148,16 @@ export async function POST(request: NextRequest) {
       serverCache.set(workspaceCacheKey, pages, 180);
     }
 
-    const workspaceId = session.user.email;
+    const workspaceId = session.user.email.toLowerCase();
     // Batch index in the background without flooding parallel requests
     if (pages.length > 0) {
       void fetch(`${PYTHON_RAG_SERVICE_URL}/index-pages-batch`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(RAG_INTERNAL_SECRET ? { "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET } : {}),
+          "X-Workspace-Id": workspaceId,
+        },
         body: JSON.stringify({
           workspaceId,
           pages: pages.map((p) => ({

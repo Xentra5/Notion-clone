@@ -26,6 +26,50 @@ const ALLOWED_MIME_TYPES = new Set([
 /** Allowed file extensions (double-checked against MIME type). */
 const ALLOWED_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".pdf"]);
 
+const EXT_TO_MIME: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".pdf": "application/pdf",
+};
+
+function matchesMagicBytes(buf: Buffer, mimeType: string): boolean {
+  if (buf.length < 12) return false;
+  switch (mimeType) {
+    case "image/jpeg":
+      return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    case "image/png":
+      return (
+        buf[0] === 0x89 &&
+        buf[1] === 0x50 &&
+        buf[2] === 0x4e &&
+        buf[3] === 0x47 &&
+        buf[4] === 0x0d &&
+        buf[5] === 0x0a &&
+        buf[6] === 0x1a &&
+        buf[7] === 0x0a
+      );
+    case "image/gif":
+      return buf.subarray(0, 4).toString("ascii") === "GIF8";
+    case "image/webp":
+      return (
+        buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+        buf.subarray(8, 12).toString("ascii") === "WEBP"
+      );
+    case "image/avif": {
+      const box = buf.subarray(4, 12).toString("ascii");
+      return box === "ftypavif" || box === "ftypavis";
+    }
+    case "application/pdf":
+      return buf.subarray(0, 5).toString("ascii") === "%PDF-";
+    default:
+      return false;
+  }
+}
+
 // ─── Handler ──────────────────────────────────────────────────────────────────
 
 export async function POST(request: NextRequest) {
@@ -79,16 +123,23 @@ export async function POST(request: NextRequest) {
     const originalName = basename(file.name);
     const extMatch = originalName.match(/\.[^.]+$/);
     const ext = extMatch ? extMatch[0].toLowerCase() : "";
-    if (!ALLOWED_EXTENSIONS.has(ext)) {
+    if (!ALLOWED_EXTENSIONS.has(ext) || EXT_TO_MIME[ext] !== file.type) {
       return NextResponse.json(
-        { error: `File extension '${ext}' is not allowed.` },
+        { error: `File extension '${ext}' does not match MIME type '${file.type}'.` },
         { status: 415 }
       );
     }
 
-    // 7. Write file
+    // 7. Magic-byte verification & Write file
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
+
+    if (!matchesMagicBytes(buffer, file.type)) {
+      return NextResponse.json(
+        { error: "File contents do not match the declared file type." },
+        { status: 415 }
+      );
+    }
 
     const uploadsDir = join(process.cwd(), "public", "uploads");
     await mkdir(uploadsDir, { recursive: true });
@@ -102,7 +153,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       url: `/uploads/${filename}`,
-      fileName: file.name,
+      fileName: safeName,
       fileSize: formatBytes(file.size),
       mimeType: file.type,
     });

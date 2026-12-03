@@ -1,15 +1,32 @@
-import { NextResponse } from 'next/server'
+import { NextRequest, NextResponse } from 'next/server'
 import bcryptjs from 'bcryptjs'
 
 import { connectToDatabase } from '@/lib/mongodb'
 import User from '@/lib/models/user'
+import { checkRateLimit } from '@/lib/ratelimit'
 
-export async function POST(request: Request) {
+export async function POST(request: NextRequest) {
   try {
-    const { name, email, password } = await request.json()
+    const rl = await checkRateLimit(request, 'auth_signup', { limit: 5, windowMs: 60_000 })
+    if (!rl.success) {
+      return NextResponse.json(
+        { error: 'Too many signup attempts. Please try again later.' },
+        { status: 429 }
+      )
+    }
+
+    const body = await request.json().catch(() => null)
+    if (!body || typeof body !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 })
+    }
+    const { name, email, password } = body as {
+      name?: unknown
+      email?: unknown
+      password?: unknown
+    }
 
     // --- Validation ---
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return NextResponse.json(
         { error: 'Email and password are required.' },
         { status: 400 }
@@ -25,9 +42,9 @@ export async function POST(request: Request) {
       )
     }
 
-    if (password.length < 8) {
+    if (password.length < 8 || password.length > 128) {
       return NextResponse.json(
-        { error: 'Password must be at least 8 characters.' },
+        { error: 'Password must be between 8 and 128 characters.' },
         { status: 400 }
       )
     }
@@ -45,11 +62,11 @@ export async function POST(request: Request) {
     }
 
     // --- Hash the password ---
-    const hashedPassword = await bcryptjs.hash(password, 10)
+    const hashedPassword = await bcryptjs.hash(password, 12)
 
     // --- Create the user ---
     await User.create({
-      name: name?.trim() || '',
+      name: typeof name === 'string' ? name.trim().slice(0, 60) : '',
       email: trimmedEmail,
       password: hashedPassword,
     })

@@ -111,13 +111,15 @@ function CheckoutContent() {
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
-      if (data.url) {
+      if (res.ok && data.url) {
         window.location.assign(data.url);
-      } else {
-        await handleDirectUpgrade();
+        return;
       }
+      toast.error(data.error || "Unable to start Stripe checkout.");
     } catch {
-      await handleDirectUpgrade();
+      toast.error("Failed to connect to Stripe checkout.");
+    } finally {
+      setIsProcessing(false);
     }
   }
 
@@ -130,38 +132,13 @@ function CheckoutContent() {
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
-      if (data.orderId) {
-        toast.info("Razorpay Order Created: " + data.orderId);
-        await handleDirectUpgrade();
+      if (res.ok && data.orderId) {
+        toast.info("Razorpay order created (" + data.orderId + "). Complete payment via Razorpay Checkout to activate your plan.");
       } else {
-        await handleDirectUpgrade();
+        toast.error(data.error || "Unable to create Razorpay order.");
       }
     } catch {
-      await handleDirectUpgrade();
-    }
-  }
-
-  async function handleDirectUpgrade() {
-    try {
-      const res = await fetch("/api/user/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upgrade", plan }),
-      });
-
-      if (res.ok) {
-        await update();
-        setIsSuccess(true);
-        toast.success(`Subscription activated: ${planTitle}`);
-        setTimeout(() => {
-          window.location.href = "/dashboard";
-        }, 1800);
-      } else {
-        toast.error("Payment authorization failed.");
-      }
-    } catch (err) {
-      console.error("Payment error:", err);
-      toast.error("An error occurred during payment processing.");
+      toast.error("Failed to initialize Razorpay payment.");
     } finally {
       setIsProcessing(false);
     }

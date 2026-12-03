@@ -1,5 +1,8 @@
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
+import { connectToDatabase } from "@/lib/mongodb";
+import { checkPageAccess } from "@/lib/page-access";
 import { collaborationHub } from "@/lib/collaboration/hub";
 
 interface RouteParams {
@@ -14,24 +17,50 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const { pageId } = await params;
-    if (!pageId) {
-      return NextResponse.json({ error: "Page ID required" }, { status: 400 });
+    if (!pageId || !mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
     const body = await request.json().catch(() => ({}));
-    const { action, x, y, blockId, title, connectionId } = body;
+    const { action, x, y, blockId, title, connectionId } = body as {
+      action?: unknown;
+      x?: unknown;
+      y?: unknown;
+      blockId?: unknown;
+      title?: unknown;
+      connectionId?: unknown;
+    };
+
+    await connectToDatabase();
+    const requiredRole = action === "page-updated" ? "edit" : "view";
+    const access = await checkPageAccess(pageId, session.user.email, requiredRole);
+    if (!access.allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const userEmail = session.user.email.toLowerCase();
 
     if (action === "cursor") {
-      collaborationHub.updatePresence(pageId, connectionId || session.user.email, {
+      const payload = {
         x: typeof x === "number" ? x : undefined,
         y: typeof y === "number" ? y : undefined,
-        blockId: typeof blockId === "string" ? blockId : undefined,
-      });
+        blockId: typeof blockId === "string" ? blockId.slice(0, 128) : undefined,
+      };
+      // Only allow updating a specific connectionId if it is owned by the authenticated user
+      if (typeof connectionId === "string" && connectionId.startsWith(`${userEmail}-`)) {
+        collaborationHub.updatePresence(pageId, connectionId, payload);
+      } else {
+        collaborationHub.updatePresenceByEmail(pageId, userEmail, payload);
+      }
       return NextResponse.json({ success: true });
     }
 
     if (action === "page-updated") {
-      collaborationHub.notifyPageUpdated(pageId, session.user.email, title);
+      collaborationHub.notifyPageUpdated(
+        pageId,
+        userEmail,
+        typeof title === "string" ? title.slice(0, 200) : undefined
+      );
       return NextResponse.json({ success: true });
     }
 

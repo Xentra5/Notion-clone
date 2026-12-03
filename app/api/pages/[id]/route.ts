@@ -3,11 +3,33 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Page, { resolveAncestors } from "@/lib/models/page";
+import { checkPageAccess } from "@/lib/page-access";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+const VALID_CATEGORIES = new Set(["Private", "Shared", "Meetings"]);
+const VALID_PERMISSIONS = new Set(["Private", "Workspace", "Public"]);
+
+function sanitizeBlockProperties(rawProps: Record<string, unknown>): Record<string, unknown> {
+  const safe: Record<string, unknown> = {};
+  if (typeof rawProps.title === "string") safe.title = rawProps.title.slice(0, 500);
+  if (typeof rawProps.text === "string") safe.text = rawProps.text.slice(0, 50_000);
+  if (typeof rawProps.checked === "boolean") safe.checked = rawProps.checked;
+  if (typeof rawProps.language === "string") safe.language = rawProps.language.slice(0, 50);
+  if (typeof rawProps.subPageId === "string") safe.subPageId = rawProps.subPageId.slice(0, 64);
+  if (typeof rawProps.url === "string") safe.url = rawProps.url.slice(0, 2048);
+  if (typeof rawProps.fileName === "string") safe.fileName = rawProps.fileName.slice(0, 255);
+  if (typeof rawProps.fileSize === "string") safe.fileSize = rawProps.fileSize.slice(0, 64);
+  if (typeof rawProps.toggleChildren === "string") safe.toggleChildren = rawProps.toggleChildren.slice(0, 50_000);
+  if (typeof rawProps.calloutIcon === "string") safe.calloutIcon = rawProps.calloutIcon.slice(0, 64);
+  if (typeof rawProps.mermaidCode === "string") safe.mermaidCode = rawProps.mermaidCode.slice(0, 50_000);
+  if (Array.isArray(rawProps.tableData)) safe.tableData = rawProps.tableData.slice(0, 500);
+  if (Array.isArray(rawProps.kanbanColumns)) safe.kanbanColumns = rawProps.kanbanColumns.slice(0, 50);
+  return safe;
 }
 
 // GET /api/pages/[id] — fetch a single page by its MongoDB _id
@@ -23,17 +45,23 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
-    const cacheKey = `page:doc:${id}:${session.user.email}`;
-    const cachedPage = serverCache.get(cacheKey);
-    if (cachedPage) {
-      return NextResponse.json({ page: cachedPage });
-    }
+    const userEmail = session.user.email.toLowerCase();
 
     await connectToDatabase();
+    const access = await checkPageAccess(id, userEmail, "view");
+    if (!access.allowed || !access.page) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    const ownerEmail = access.page.userId.toLowerCase();
+    const cacheKey = `page:doc:${id}:${ownerEmail}`;
+    const cachedPage = serverCache.get(cacheKey);
+    if (cachedPage) {
+      return NextResponse.json({ page: cachedPage, accessRole: access.role });
+    }
 
     const page = await Page.findOne({
       _id: id,
-      userId: session.user.email,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     }).lean();
 
@@ -43,7 +71,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     serverCache.set(cacheKey, page, 120); // 2 minutes TTL
 
-    return NextResponse.json({ page });
+    return NextResponse.json({ page, accessRole: access.role });
   } catch (error) {
     console.error("Error fetching page:", error);
     return NextResponse.json({ error: "Failed to fetch page" }, { status: 500 });
@@ -63,16 +91,28 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
-    const body = await request.json();
-    const { title, blocks, category, icon, coverImage, parentPageId, isStarred, permission, workspaceMeta } = body;
+    const userEmail = session.user.email.toLowerCase();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
 
-    // Build update payload from only the provided fields
+    await connectToDatabase();
+    const access = await checkPageAccess(id, userEmail, "edit");
+    if (!access.allowed || !access.page) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    const ownerEmail = access.page.userId.toLowerCase();
+    const { title, blocks, category, icon, coverImage, parentPageId, isStarred, permission, workspaceMeta } = body as Record<string, unknown>;
+
+    // Build update payload from only the allowed & validated fields
     const $set: Record<string, unknown> = {};
     if (title !== undefined) {
       if (typeof title !== "string" || !title.trim()) {
         return NextResponse.json({ error: "Page title cannot be empty" }, { status: 400 });
       }
-      $set.title = title.trim();
+      $set.title = title.trim().slice(0, 300);
     }
     if (blocks !== undefined) {
       if (!Array.isArray(blocks)) {
@@ -91,10 +131,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           return { id: `invalid-${index}`, type: "paragraph", properties: {} };
         }
         return {
-          ...candidate,
-          id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id : crypto.randomUUID(),
-          type: typeof candidate.type === "string" && candidate.type.trim() ? candidate.type : "paragraph",
-          properties,
+          id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id.slice(0, 128) : crypto.randomUUID(),
+          type: typeof candidate.type === "string" && candidate.type.trim() ? candidate.type.slice(0, 64) : "paragraph",
+          properties: sanitizeBlockProperties(properties as Record<string, unknown>),
+          ...(Array.isArray(candidate.content)
+            ? { content: candidate.content.filter((item): item is string => typeof item === "string").slice(0, 500) }
+            : {}),
+          ...(typeof candidate.parent === "string" ? { parent: candidate.parent.slice(0, 128) } : {}),
         };
       });
       if (invalidBlock) {
@@ -102,11 +145,33 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
       $set.blocks = normalizedBlocks;
     }
-    if (category !== undefined) $set.category = category;
-    if (icon !== undefined) $set.icon = icon;
-    if (coverImage !== undefined) $set.coverImage = coverImage;
-    if (isStarred !== undefined) $set.isStarred = Boolean(isStarred);
-    if (permission !== undefined) $set.permission = permission;
+    if (category !== undefined) {
+      if (typeof category !== "string" || !VALID_CATEGORIES.has(category)) {
+        return NextResponse.json({ error: "Invalid category" }, { status: 400 });
+      }
+      $set.category = category;
+    }
+    if (icon !== undefined && typeof icon === "string") {
+      $set.icon = icon.slice(0, 512);
+    }
+    if (coverImage !== undefined && typeof coverImage === "string") {
+      $set.coverImage = coverImage.slice(0, 2048);
+    }
+    if (isStarred !== undefined) {
+      if (!access.isOwner) {
+        return NextResponse.json({ error: "Only the owner can star/unstar this page" }, { status: 403 });
+      }
+      $set.isStarred = Boolean(isStarred);
+    }
+    if (permission !== undefined) {
+      if (!access.isOwner) {
+        return NextResponse.json({ error: "Only the owner can change page permissions" }, { status: 403 });
+      }
+      if (typeof permission !== "string" || !VALID_PERMISSIONS.has(permission)) {
+        return NextResponse.json({ error: "Invalid permission" }, { status: 400 });
+      }
+      $set.permission = permission;
+    }
     if (workspaceMeta !== undefined) {
       if (!workspaceMeta || typeof workspaceMeta !== "object" || Array.isArray(workspaceMeta)) {
         return NextResponse.json({ error: "workspaceMeta must be an object" }, { status: 400 });
@@ -114,8 +179,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       $set.workspaceMeta = workspaceMeta;
     }
     if (parentPageId !== undefined) {
+      if (!access.isOwner) {
+        return NextResponse.json({ error: "Only the owner can move this page" }, { status: 403 });
+      }
       if (parentPageId === id) {
         return NextResponse.json({ error: "A page cannot be its own parent" }, { status: 400 });
+      }
+      if (parentPageId !== null && (typeof parentPageId !== "string" || !mongoose.Types.ObjectId.isValid(parentPageId))) {
+        return NextResponse.json({ error: "Invalid parentPageId" }, { status: 400 });
       }
       $set.parentPageId = parentPageId || null;
     }
@@ -124,25 +195,21 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "No fields to update" }, { status: 400 });
     }
 
-    await connectToDatabase();
-
-    // Circular Reference Validation
+    // Circular Reference Validation (O(1) via materialized ancestors)
     if ($set.parentPageId && typeof $set.parentPageId === "string") {
-      const proposedParent = await Page.findOne({
+      const proposedParent = (await Page.findOne({
         _id: $set.parentPageId,
-        userId: session.user.email,
+        userId: ownerEmail,
         $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
-      }).select("_id parentPageId").lean();
+      })
+        .select("_id ancestors")
+        .lean()) as { _id: mongoose.Types.ObjectId; ancestors?: string[] } | null;
+
       if (!proposedParent) {
         return NextResponse.json({ error: "Parent page not found" }, { status: 400 });
       }
-      let currentCheck: string | null = $set.parentPageId;
-      while (currentCheck) {
-        if (currentCheck === id) {
-          return NextResponse.json({ error: "Circular parent reference detected" }, { status: 400 });
-        }
-        const parentDoc: { parentPageId?: string | null } | null = await Page.findOne({ _id: currentCheck, userId: session.user.email }).select("parentPageId").lean();
-        currentCheck = parentDoc?.parentPageId || null;
+      if (Array.isArray(proposedParent.ancestors) && proposedParent.ancestors.includes(id)) {
+        return NextResponse.json({ error: "Circular parent reference detected" }, { status: 400 });
       }
     }
 
@@ -153,18 +220,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       const newAncestors = await resolveAncestors(newParentId);
       $set.ancestors = newAncestors;
 
-      // Cascade: update all descendants so their ancestor paths stay correct.
-      // Fetch every descendant (now using the indexed ancestors field — O(1)).
-      const descendants = await Page.find({ ancestors: id, userId: session.user.email })
+      const descendants = (await Page.find({ ancestors: id, userId: ownerEmail })
         .select("_id ancestors parentPageId")
-        .lean() as { _id: mongoose.Types.ObjectId; ancestors: string[]; parentPageId?: string | null }[];
+        .lean()) as { _id: mongoose.Types.ObjectId; ancestors: string[]; parentPageId?: string | null }[];
 
       if (descendants.length > 0) {
-        // For each descendant, splice out the old prefix and prepend the new one.
-        // Old prefix = everything before (and including) `id` in that descendant's ancestors.
         const ops = descendants.map((d) => {
           const cutAt = d.ancestors.indexOf(id);
-          // suffix = path from id's child down to d's direct parent
           const suffix = cutAt >= 0 ? d.ancestors.slice(cutAt + 1) : [];
           return {
             updateOne: {
@@ -178,7 +240,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const page = await Page.findOneAndUpdate(
-      { _id: id, userId: session.user.email, $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }] },
+      { _id: id, userId: ownerEmail, $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }] },
       { $set },
       { returnDocument: "after", lean: true, runValidators: true }
     );
@@ -190,7 +252,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // Debounced, asynchronous background indexing to RAG microservice
     if ($set.title !== undefined || $set.blocks !== undefined) {
       ragQueue.enqueueIndex({
-        workspaceId: session.user.email,
+        workspaceId: ownerEmail,
         pageId: id,
         title: page.title || "Untitled",
         blocks: (page.blocks || []).map((b: { id: string; type: string; properties?: { text?: string } }) => ({
@@ -202,11 +264,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     // Invalidate cached document, list, and AI responses
-    serverCache.invalidate(`page:doc:${id}:${session.user.email}`);
-    serverCache.invalidate(`pages:list:${session.user.email}`);
-    serverCache.invalidate(`pages:trash:${session.user.email}`);
-    serverCache.invalidatePrefix(`pages:workspace:${session.user.email}`);
-    serverCache.invalidatePrefix(`ai:res:${session.user.email}`);
+    serverCache.invalidate(`page:doc:${id}:${ownerEmail}`);
+    serverCache.invalidate(`pages:list:${ownerEmail}`);
+    serverCache.invalidate(`pages:trash:${ownerEmail}`);
+    serverCache.invalidatePrefix(`pages:workspace:${ownerEmail}`);
+    serverCache.invalidatePrefix(`ai:res:${ownerEmail}`);
 
     return NextResponse.json({ page });
   } catch (error) {
@@ -217,13 +279,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
 /**
  * Fetch all descendant page IDs using the materialized `ancestors` index.
- * This is a single O(1) indexed MongoDB query, replacing the old N+1
- * recursive round-trip approach.
  */
 async function getDescendantPageIds(pageId: string, userId: string): Promise<string[]> {
-  const descendants = await Page.find({ ancestors: pageId, userId })
+  const descendants = (await Page.find({ ancestors: pageId, userId })
     .select("_id")
-    .lean() as { _id: mongoose.Types.ObjectId }[];
+    .lean()) as { _id: mongoose.Types.ObjectId }[];
   return descendants.map((d) => d._id.toString());
 }
 
@@ -238,19 +298,20 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
+    const userEmail = session.user.email.toLowerCase();
     const isPermanent = new URL(request.url).searchParams.get("permanent") === "true";
     await connectToDatabase();
 
-    const descendantIds = await getDescendantPageIds(id, session.user.email);
+    const descendantIds = await getDescendantPageIds(id, userEmail);
     const targetIds = [id, ...descendantIds];
 
     if (isPermanent) {
-      const result = await Page.deleteMany({ _id: { $in: targetIds }, userId: session.user.email });
+      const result = await Page.deleteMany({ _id: { $in: targetIds }, userId: userEmail });
       if (result.deletedCount === 0) return NextResponse.json({ error: "Page not found" }, { status: 404 });
     } else {
       const now = new Date();
       const result = await Page.updateMany(
-        { _id: { $in: targetIds }, userId: session.user.email },
+        { _id: { $in: targetIds }, userId: userEmail },
         { $set: { deletedAt: now } }
       );
       if (result.matchedCount === 0) return NextResponse.json({ error: "Page not found" }, { status: 404 });
@@ -259,19 +320,19 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     // Clean up deleted chunks in RAG microservice via background queue
     ragQueue.enqueueDelete(
       targetIds.map((deletedId) => ({
-        workspaceId: session.user.email,
+        workspaceId: userEmail,
         pageId: deletedId,
       }))
     );
 
     // Invalidate cached documents, list, and AI responses
     for (const tid of targetIds) {
-      serverCache.invalidate(`page:doc:${tid}:${session.user.email}`);
+      serverCache.invalidate(`page:doc:${tid}:${userEmail}`);
     }
-    serverCache.invalidate(`pages:list:${session.user.email}`);
-    serverCache.invalidate(`pages:trash:${session.user.email}`);
-    serverCache.invalidatePrefix(`pages:workspace:${session.user.email}`);
-    serverCache.invalidatePrefix(`ai:res:${session.user.email}`);
+    serverCache.invalidate(`pages:list:${userEmail}`);
+    serverCache.invalidate(`pages:trash:${userEmail}`);
+    serverCache.invalidatePrefix(`pages:workspace:${userEmail}`);
+    serverCache.invalidatePrefix(`ai:res:${userEmail}`);
 
     return NextResponse.json({ success: true, permanent: isPermanent, deletedCount: targetIds.length });
   } catch (error) {

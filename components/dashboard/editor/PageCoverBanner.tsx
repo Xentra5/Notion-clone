@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Image as ImageIcon, X, Search, RefreshCw, Palette } from "lucide-react";
+import { sanitizeCoverUrl, sanitizeSafeUrl } from "@/lib/url-safety";
 
 interface PageCoverBannerProps {
   url?: string;
@@ -145,10 +146,13 @@ export function PageCoverBanner({
   }
 
   function applyCustomUrl() {
-    if (!customUrl.trim()) return;
-    onUpdateCover(customUrl.trim());
+    const safe = sanitizeSafeUrl(customUrl.trim());
+    if (!safe) return;
+    onUpdateCover(safe);
     closeModal();
   }
+
+  const safeCoverUrl = sanitizeCoverUrl(url);
 
   const TABS: { id: Tab; label: string }[] = [
     { id: "gradients", label: "Gradients" },
@@ -160,13 +164,13 @@ export function PageCoverBanner({
   return (
     <>
       {/* ── Cover display (only rendered when url is set) ─────────────────── */}
-      {url && (
+      {safeCoverUrl && (
         <div className="relative group/cover w-full h-44 sm:h-52 md:h-64 overflow-hidden select-none">
           {/* Render data-URL backgrounds as CSS background-image to support gradients */}
           <div
             className="w-full h-full"
             style={{
-              backgroundImage: `url('${url}')`,
+              backgroundImage: `url('${safeCoverUrl}')`,
               backgroundSize: "cover",
               backgroundPosition: "center",
             }}

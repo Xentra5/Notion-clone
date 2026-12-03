@@ -1,3 +1,5 @@
+import { sanitizeSafeUrl } from "@/lib/url-safety";
+
 export async function searchDuckDuckGo(query: string, maxResults = 5): Promise<{ title: string; url: string; snippet: string }[]> {
   try {
     const res = await fetch("https://lite.duckduckgo.com/lite/", {
@@ -14,8 +16,6 @@ export async function searchDuckDuckGo(query: string, maxResults = 5): Promise<{
     const html = await res.text();
 
     const results: { title: string; url: string; snippet: string }[] = [];
-    
-    // Match each result link
     const linkRegex = /<a[^>]*href=['"]([^'"]+)['"][^>]*class=['"]result-link['"][^>]*>([\s\S]*?)<\/a>/gi;
     const snippetRegex = /<td[^>]*class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>/gi;
 
@@ -23,14 +23,20 @@ export async function searchDuckDuckGo(query: string, maxResults = 5): Promise<{
     let linkMatch;
     while ((linkMatch = linkRegex.exec(html)) !== null && links.length < maxResults) {
       let rawUrl = linkMatch[1];
-      // If duckduckgo redirect link, unwrap uddg
       if (rawUrl.includes("uddg=")) {
         const urlMatch = /uddg=([^&]+)/.exec(rawUrl);
-        if (urlMatch) rawUrl = decodeURIComponent(urlMatch[1]);
+        if (urlMatch) {
+          try {
+            rawUrl = decodeURIComponent(urlMatch[1]);
+          } catch {
+            continue;
+          }
+        }
       }
+      const safeUrl = sanitizeSafeUrl(rawUrl);
       const title = linkMatch[2].replace(/<[^>]+>/g, "").trim();
-      if (title && !rawUrl.startsWith("/lite/")) {
-        links.push({ url: rawUrl, title });
+      if (title && safeUrl) {
+        links.push({ url: safeUrl, title });
       }
     }
 

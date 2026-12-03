@@ -60,27 +60,34 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
     setIsProcessing(true);
 
     try {
-      const res = await fetch("/api/user/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upgrade", plan }),
-      });
-
-      if (res.ok) {
-        await update();
-        setIsSuccess(true);
-        toast.success(`Subscription activated: ${planTitle}`);
-        setTimeout(() => {
-          setIsSuccess(false);
-          if (onSuccess) onSuccess();
-          onClose();
-        }, 1600);
+      if (paymentType === "card") {
+        const res = await fetch("/api/stripe/checkout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plan }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.url) {
+          window.location.assign(data.url);
+          return;
+        }
+        toast.error(data.error || "Unable to start Stripe checkout.");
       } else {
-        toast.error("Payment authorization failed.");
+        const res = await fetch("/api/razorpay/create-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ plan }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.orderId) {
+          toast.info(`Razorpay order ${data.orderId} created. Complete payment via Razorpay to activate.`);
+        } else {
+          toast.error(data.error || "Unable to create Razorpay order.");
+        }
       }
     } catch (err) {
       console.error("Payment error:", err);
-      toast.error("An error occurred during payment processing.");
+      toast.error("An error occurred during payment initialization.");
     } finally {
       setIsProcessing(false);
     }

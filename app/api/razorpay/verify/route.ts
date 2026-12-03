@@ -19,18 +19,31 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const { orderId, paymentId, signature } = await request.json();
+    const body = await request.json().catch(() => null);
+    const { orderId, paymentId, signature } = (body && typeof body === "object" ? body : {}) as {
+      orderId?: unknown;
+      paymentId?: unknown;
+      signature?: unknown;
+    };
     const secret = process.env.RAZORPAY_KEY_SECRET;
+    const keyId = process.env.RAZORPAY_KEY_ID;
 
-    if (!secret) {
+    if (!secret || !keyId) {
       return NextResponse.json(
-        { error: "RAZORPAY_KEY_SECRET is missing" },
+        { error: "Payment gateway is not configured." },
         { status: 500 }
       );
     }
 
     // 3. Validate inputs
-    if (!orderId || !paymentId || !signature) {
+    if (
+      typeof orderId !== "string" ||
+      typeof paymentId !== "string" ||
+      typeof signature !== "string" ||
+      !orderId.trim() ||
+      !paymentId.trim() ||
+      !signature.trim()
+    ) {
       return NextResponse.json({ error: "orderId, paymentId and signature are required" }, { status: 400 });
     }
 
@@ -43,60 +56,71 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
 
-    // 5. Idempotency check — reject replayed paymentIds
-    //    SECURITY: A valid (orderId, paymentId, signature) tuple can be replayed
-    //    without this check. We store the paymentId on the user and reject duplicates.
-    const existingUser = await User.findOne({ razorpayPaymentId: paymentId });
+    // 5. Idempotency check — reject replayed or cross-user paymentIds
+    const existingUser = await User.findOne({ razorpayPaymentId: paymentId }).select("email plan").lean() as {
+      email?: string;
+      plan?: string;
+    } | null;
     if (existingUser) {
-      // Already processed — return success but do nothing (idempotent)
+      if (existingUser.email?.toLowerCase() !== userEmail) {
+        return NextResponse.json({ error: "Payment ID already claimed." }, { status: 409 });
+      }
       return NextResponse.json({ success: true, plan: existingUser.plan, alreadyProcessed: true });
     }
 
-    // 6. Look up the Razorpay order to get the authoritative plan
-    //    SECURITY: We do NOT trust the `plan` field from the client request body.
-    //    An attacker could pay for "pro" but send plan="ultimate" in the request.
-    //    Instead, we fetch the order from Razorpay and read the plan from order.notes.
-    let plan = "pro"; // safe default
-    try {
-      const keyId = process.env.RAZORPAY_KEY_ID;
-      if (keyId && secret) {
-        const authHeader = Buffer.from(`${keyId}:${secret}`).toString("base64");
-        const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${orderId}`, {
-          headers: { Authorization: `Basic ${authHeader}` },
-          signal: AbortSignal.timeout(8000),
-        });
-        if (orderRes.ok) {
-          const orderData = await orderRes.json() as { notes?: { plan?: string } };
-          const notePlan = orderData?.notes?.plan;
-          // Only accept known plan values from the order notes
-          if (notePlan === "pro" || notePlan === "ultimate") {
-            plan = notePlan;
-          }
-        }
-      }
-    } catch (orderErr) {
-      console.error("[Razorpay verify] Could not fetch order details:", orderErr);
-      // Continue with default plan — do not block the user from getting their purchase
+    // 6. Fail-closed authoritative Razorpay order verification
+    const authHeader = Buffer.from(`${keyId}:${secret}`).toString("base64");
+    const orderRes = await fetch(`https://api.razorpay.com/v1/orders/${encodeURIComponent(orderId)}`, {
+      headers: { Authorization: `Basic ${authHeader}` },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!orderRes.ok) {
+      return NextResponse.json(
+        { error: "Could not verify payment order with gateway." },
+        { status: 502 }
+      );
     }
 
-    // 7. Upgrade the user in DB
+    const orderData = (await orderRes.json()) as {
+      amount?: number;
+      status?: string;
+      notes?: { plan?: string; userEmail?: string };
+    };
+
+    const orderOwner = orderData?.notes?.userEmail?.trim().toLowerCase();
+    if (!orderOwner || orderOwner !== userEmail) {
+      return NextResponse.json({ error: "Order does not belong to the authenticated user." }, { status: 403 });
+    }
+
+    const notePlan = orderData?.notes?.plan;
+    if (notePlan !== "pro" && notePlan !== "ultimate") {
+      return NextResponse.json({ error: "Invalid plan on payment order." }, { status: 400 });
+    }
+
+    const expectedAmount = notePlan === "ultimate" ? 99900 : 49900;
+    if (typeof orderData.amount !== "number" || orderData.amount < expectedAmount) {
+      return NextResponse.json({ error: "Paid amount does not match plan price." }, { status: 400 });
+    }
+
+    // 7. Upgrade the user in DB atomically
     await User.findOneAndUpdate(
-      { email: session.user.email.toLowerCase() },
+      { email: userEmail },
       {
-        plan,
+        plan: notePlan,
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
       }
     );
 
-    return NextResponse.json({ success: true, plan });
+    return NextResponse.json({ success: true, plan: notePlan });
   } catch (error: unknown) {
-    const err = error as { message?: string };
     console.error("Razorpay Verification Error:", error);
     return NextResponse.json(
-      { error: err?.message || "Internal Server Error" },
+      { error: "Payment verification failed." },
       { status: 500 }
     );
   }

@@ -36,15 +36,15 @@ const UserSchema = new Schema(
       default: 0,
     },
     // Stripe Payment Metadata
-    stripeCustomerId: { type: String, default: null },
-    stripeSubscriptionId: { type: String, default: null },
+    stripeCustomerId: { type: String, default: null, index: { sparse: true } },
+    stripeSubscriptionId: { type: String, default: null, index: { sparse: true } },
     stripePriceId: { type: String, default: null },
     stripeCurrentPeriodEnd: { type: Date, default: null },
     // Razorpay Payment Metadata
     razorpayCustomerId: { type: String, default: null },
     razorpaySubscriptionId: { type: String, default: null },
     razorpayOrderId: { type: String, default: null },
-    razorpayPaymentId: { type: String, default: null },
+    razorpayPaymentId: { type: String, default: null, index: { unique: true, sparse: true } },
     // Connected Integrations
     connections: {
       google: { type: Boolean, default: false },

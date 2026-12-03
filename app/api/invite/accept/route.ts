@@ -1,15 +1,17 @@
 /**
  * app/api/invite/accept/route.ts
  *
+ * POST /api/invite/accept { token }
+ *   Authenticated endpoint that validates the invite token, verifies the logged-in
+ *   user's email matches `invitedEmail`, marks the collaboration as "accepted",
+ *   and notifies the page owner.
+ *
  * GET /api/invite/accept?token=<token>
- *
- * Validates the invite token, marks the collaboration as "accepted",
- * creates a notification for the page owner, then redirects the user
- * to the shared page in the dashboard.
- *
- * Called by the link in the invite email.
+ *   Non-mutating redirect to /invite/accept?token=<token> so email link scanners
+ *   and browser prefetches cannot accidentally accept an invitation.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Collaboration from "@/lib/models/collaboration";
 import Notification from "@/lib/models/notification";
@@ -25,15 +27,31 @@ export async function GET(request: NextRequest) {
     "http://localhost:3000";
 
   if (!token) {
-    return NextResponse.redirect(
-      `${baseUrl}/invite/accept?error=missing_token`
-    );
+    return NextResponse.redirect(`${baseUrl}/invite/accept?error=missing_token`);
   }
 
+  return NextResponse.redirect(
+    `${baseUrl}/invite/accept?token=${encodeURIComponent(token)}`
+  );
+}
+
+export async function POST(request: NextRequest) {
   try {
+    const session = await getSession(request);
+    if (!session?.user?.email) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const body = await request.json().catch(() => null);
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+
+    if (!token) {
+      return NextResponse.json({ error: "missing_token" }, { status: 400 });
+    }
+
     await connectToDatabase();
 
-    const collaboration = await Collaboration.findOne({ token }).lean() as {
+    const collaboration = (await Collaboration.findOne({ token }).lean()) as {
       _id: string;
       pageId: string;
       pageTitle: string;
@@ -45,16 +63,23 @@ export async function GET(request: NextRequest) {
     } | null;
 
     if (!collaboration) {
-      return NextResponse.redirect(
-        `${baseUrl}/invite/accept?error=invalid_token`
+      return NextResponse.json({ error: "invalid_token" }, { status: 404 });
+    }
+
+    const userEmail = session.user.email.trim().toLowerCase();
+    if (collaboration.invitedEmail.trim().toLowerCase() !== userEmail) {
+      return NextResponse.json(
+        { error: "email_mismatch", message: "This invitation was sent to a different email address." },
+        { status: 403 }
       );
     }
 
     if (collaboration.status === "accepted") {
-      // Already accepted — just send them to the page
-      return NextResponse.redirect(
-        `${baseUrl}/dashboard/${collaboration.pageId}?invited=already_accepted`
-      );
+      return NextResponse.json({
+        status: "already_accepted",
+        pageId: collaboration.pageId,
+        pageTitle: collaboration.pageTitle,
+      });
     }
 
     // Mark as accepted and clear the token so it can't be replayed
@@ -62,29 +87,26 @@ export async function GET(request: NextRequest) {
       $set: { status: "accepted", acceptedAt: new Date(), token: null },
     });
 
-    // Invalidate the shared-pages cache for the invitee
-    serverCache.invalidate(`pages:shared:${collaboration.invitedEmail}`);
+    serverCache.invalidate(`pages:shared:${userEmail}`);
 
-    // Notify the page owner that their invite was accepted
     await Notification.create({
-      recipientEmail: collaboration.inviterEmail,
-      actorName: collaboration.invitedEmail,
-      actorEmail: collaboration.invitedEmail,
+      recipientEmail: collaboration.inviterEmail.toLowerCase(),
+      actorName: userEmail,
+      actorEmail: userEmail,
       type: "invite_accepted",
       title: "Invitation accepted",
-      message: `${collaboration.invitedEmail} accepted your invite to "${collaboration.pageTitle}"`,
+      message: `${userEmail} accepted your invite to "${collaboration.pageTitle}"`,
       pageId: collaboration.pageId,
       pageTitle: collaboration.pageTitle,
     });
 
-    // Redirect to the page (the app will show a toast via the query param)
-    return NextResponse.redirect(
-      `${baseUrl}/dashboard/${collaboration.pageId}?invited=accepted&page=${encodeURIComponent(collaboration.pageTitle)}`
-    );
+    return NextResponse.json({
+      status: "accepted",
+      pageId: collaboration.pageId,
+      pageTitle: collaboration.pageTitle,
+    });
   } catch (error) {
     console.error("Error accepting invite:", error);
-    return NextResponse.redirect(
-      `${baseUrl}/invite/accept?error=server_error`
-    );
+    return NextResponse.json({ error: "server_error" }, { status: 500 });
   }
 }

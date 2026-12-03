@@ -1,5 +1,6 @@
 import os
 import re
+import hmac
 import json
 import time
 import threading
@@ -52,19 +53,20 @@ _RAG_INTERNAL_SECRET = os.getenv("RAG_INTERNAL_SECRET", "")
 def _verify_internal_secret(x_rag_internal_secret: Optional[str] = Header(None, alias="X-Rag-Internal-Secret")):
     """
     FastAPI dependency — call as Depends(_verify_internal_secret) on protected routes.
-    Rejects requests that do not carry the correct shared internal secret.
-    Also works even when RAG_INTERNAL_SECRET is not set (development mode — logs a warning).
+    Uses constant-time comparison and fails closed in production if the secret is missing.
     """
+    is_prod = os.getenv("NODE_ENV", "").lower() == "production" or os.getenv("RAG_REQUIRE_AUTH", "").lower() == "true"
     if not _RAG_INTERNAL_SECRET:
-        # Secret not configured — running in dev mode without a secret; allow but warn.
+        if is_prod:
+            raise HTTPException(status_code=503, detail="RAG_INTERNAL_SECRET is not configured")
         import sys
         print(
             "[RAG Security WARNING] RAG_INTERNAL_SECRET is not set. "
-            "All requests are accepted. Set this variable in production.",
+            "All requests are accepted in dev mode. Set this variable in production.",
             file=sys.stderr
         )
         return
-    if x_rag_internal_secret != _RAG_INTERNAL_SECRET:
+    if not x_rag_internal_secret or not hmac.compare_digest(x_rag_internal_secret, _RAG_INTERNAL_SECRET):
         raise HTTPException(status_code=403, detail="Forbidden: invalid internal secret")
 
 
@@ -72,12 +74,49 @@ def _resolve_workspace_id(x_workspace_id: Optional[str], body_workspace_id: str)
     """
     SECURITY: When the X-Workspace-Id header is present (set by Next.js after
     verifying the user session), it takes precedence over the workspaceId field
-    in the request body. This prevents an authenticated user from accessing
-    another user's vector index by spoofing the workspaceId field.
+    in the request body. Normalize to lowercase for consistent tenant isolation.
     """
     if x_workspace_id and x_workspace_id.strip():
-        return x_workspace_id.strip()
-    return body_workspace_id
+        return x_workspace_id.strip().lower()
+    return (body_workspace_id or "default").strip().lower()
+
+
+def _build_chroma_filter(workspace_id: str, page_id: Optional[str] = None) -> Dict[str, Any]:
+    """Build a tenant-isolated ChromaDB metadata filter."""
+    ws = (workspace_id or "default").strip().lower()
+    if page_id:
+        return {"$and": [{"workspaceId": ws}, {"pageId": page_id}]}
+    return {"workspaceId": ws}
+
+
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+
+
+def _validate_entity_id(entity_id: str) -> Optional[str]:
+    cleaned = (entity_id or "").strip()
+    if not _SAFE_ID_RE.match(cleaned):
+        return None
+    return cleaned
+
+
+def _resolve_trusted_nextjs_url(requested_url: str) -> str:
+    """
+    Prevent SSRF: only allow the configured NEXTAUTH_URL / localhost Next.js server,
+    never arbitrary URLs supplied by a request payload.
+    """
+    from urllib.parse import urlparse
+    configured = (os.getenv("NEXTAUTH_URL") or "http://127.0.0.1:3000").rstrip("/").replace("localhost", "127.0.0.1")
+    if not requested_url:
+        return configured
+    try:
+        req_parsed = urlparse(requested_url)
+        cfg_parsed = urlparse(configured)
+        allowed_hosts = {cfg_parsed.hostname, "127.0.0.1", "localhost"}
+        if req_parsed.scheme in ("http", "https") and req_parsed.hostname in allowed_hosts:
+            return requested_url.rstrip("/").replace("localhost", "127.0.0.1")
+    except Exception:
+        pass
+    return configured
 
 # Global mutex lock to ensure SQLite write serialization
 db_lock = threading.Lock()
@@ -228,7 +267,7 @@ def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(Non
 
         delete_filter = _build_chroma_filter(req.workspaceId, req.pageId)
         metas = [{"workspaceId": req.workspaceId, "pageId": req.pageId, "title": req.title, "chunkIndex": i} for i in range(len(chunks))]
-        ids   = [f"{req.pageId}-chunk-{i}" for i in range(len(chunks))]
+        ids   = [f"{req.workspaceId}:{req.pageId}-chunk-{i}" for i in range(len(chunks))]
 
         with db_lock:
             try:
@@ -274,7 +313,7 @@ def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str]
                         pass
 
                     metas = [{"workspaceId": req.workspaceId, "pageId": p.pageId, "title": p.title, "chunkIndex": i} for i in range(len(chunks))]
-                    ids = [f"{p.pageId}-chunk-{i}" for i in range(len(chunks))]
+                    ids = [f"{req.workspaceId}:{p.pageId}-chunk-{i}" for i in range(len(chunks))]
                     vector_store.add_texts(texts=chunks, metadatas=metas, ids=ids)
                     indexed_count += 1
                 except Exception as pe:
@@ -1155,8 +1194,12 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         if location: payload["location"] = location
         if color: payload["color"] = color
 
+        safe_event_id = _validate_entity_id(event_id)
+        if not safe_event_id:
+            return "Invalid event_id format."
+
         try:
-            r = req_lib.patch(f"{base_url}/api/calendar/{event_id}", json=payload, headers=headers, timeout=10)
+            r = req_lib.patch(f"{base_url}/api/calendar/{safe_event_id}", json=payload, headers=headers, timeout=10)
             if r.status_code == 200:
                 event = r.json().get("event", {})
                 result = f"✅ Calendar event updated: '{event.get('title', 'Event')}' on {event.get('date', '')} at {event.get('startTime', '')}"
@@ -1179,8 +1222,11 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         Returns:
             Confirmation of deletion.
         """
+        safe_event_id = _validate_entity_id(event_id)
+        if not safe_event_id:
+            return "Invalid event_id format."
         try:
-            r = req_lib.delete(f"{base_url}/api/calendar/{event_id}", headers=headers, timeout=10)
+            r = req_lib.delete(f"{base_url}/api/calendar/{safe_event_id}", headers=headers, timeout=10)
             if r.status_code == 200:
                 result = f"🗑️ Calendar event (ID: {event_id}) successfully deleted."
                 tool_calls_log.append({"tool": "delete_calendar_event", "input": event_id, "output": result})
@@ -1284,8 +1330,11 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         Returns:
             Confirmation of page update.
         """
+        safe_page_id = _validate_entity_id(page_id)
+        if not safe_page_id:
+            return "Invalid page_id format."
         try:
-            get_res = req_lib.get(f"{base_url}/api/pages/{page_id}", headers=headers, timeout=10)
+            get_res = req_lib.get(f"{base_url}/api/pages/{safe_page_id}", headers=headers, timeout=10)
             existing_blocks = []
             current_title = title
             if get_res.status_code == 200:
@@ -1305,7 +1354,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 "title": current_title,
                 "blocks": new_blocks,
             }
-            r = req_lib.patch(f"{base_url}/api/pages/{page_id}", json=patch_payload, headers=headers, timeout=10)
+            r = req_lib.patch(f"{base_url}/api/pages/{safe_page_id}", json=patch_payload, headers=headers, timeout=10)
             if r.status_code == 200:
                 result = f"✅ Page '{current_title}' (ID: {page_id}) updated with new content."
                 tool_calls_log.append({"tool": "update_page", "input": f"{page_id} - {title}", "output": result})
@@ -1469,8 +1518,9 @@ def run_agent(req: AgentRequest, x_workspace_id: Optional[str] = Header(None, al
         from langchain_google_genai import ChatGoogleGenerativeAI
         from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, ToolMessage
 
-        # Build authenticated LangChain tools
-        tools = _build_agent_tools(req.nextjsBaseUrl, req.sessionToken, req.workspaceId, tool_calls_log)
+        # Build authenticated LangChain tools with SSRF-locked Next.js base URL
+        trusted_base_url = _resolve_trusted_nextjs_url(req.nextjsBaseUrl)
+        tools = _build_agent_tools(trusted_base_url, req.sessionToken, req.workspaceId, tool_calls_log)
         tools_map = {t.name: t for t in tools}
 
         llm = ChatGoogleGenerativeAI(

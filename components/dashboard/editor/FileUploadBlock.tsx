@@ -2,6 +2,7 @@
 
 import { useState, useRef } from "react";
 import { Upload, FileText, Download, Loader2 } from "lucide-react";
+import { sanitizeSafeUrl } from "@/lib/url-safety";
 
 interface FileUploadBlockProps {
   url?: string;
@@ -118,8 +119,9 @@ export function FileUploadBlock({
 
       <div className="flex items-center gap-2 shrink-0">
         <a
-          href={url}
+          href={sanitizeSafeUrl(url, { allowRelativeUploads: true }) || "#"}
           download={fileName || true}
+          rel="noopener noreferrer"
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-foreground/5 hover:bg-foreground/10 text-foreground text-xs font-medium transition"
         >
           <Download className="h-3.5 w-3.5" />

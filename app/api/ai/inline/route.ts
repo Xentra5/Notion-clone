@@ -93,12 +93,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Action is required." }, { status: 400 });
     }
 
-    // 3. User quota check for generate and transform (autocomplete is lightweight)
+    // 3. Atomic user quota check + increment for generate and transform (autocomplete is lightweight)
+    const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
-    const user = await User.findOne({ email: session.user.email.toLowerCase() });
+    const user = await User.findOne({ email: userEmail }).select("_id plan aiUsageCount").lean();
     if (user && user.plan === "free" && body.action !== "autocomplete") {
-      const usage = user.aiUsageCount || 0;
-      if (usage >= 3) {
+      const incremented = await User.findOneAndUpdate(
+        { _id: user._id, plan: "free", aiUsageCount: { $lt: 3 } },
+        { $inc: { aiUsageCount: 1 } },
+        { returnDocument: "after" }
+      );
+      if (!incremented) {
         return NextResponse.json(
           {
             error: "You have reached your 3 free AI queries on the Free tier. Upgrade to Pro for unlimited AI.",
@@ -201,11 +206,6 @@ OUTPUT RULES:
 
       const output = await callGemini(prompt, 1200, 0.3);
 
-      // Increment usage count for free users
-      if (user && user.plan === "free") {
-        await User.updateOne({ _id: user._id }, { $inc: { aiUsageCount: 1 } });
-      }
-
       return NextResponse.json({ output: output.trim() });
     }
 
@@ -232,11 +232,6 @@ RULES:
 
       const output = await callGemini(prompt, 1800, 0.4);
 
-      // Increment usage count for free users
-      if (user && user.plan === "free") {
-        await User.updateOne({ _id: user._id }, { $inc: { aiUsageCount: 1 } });
-      }
-
       return NextResponse.json({ output: output.trim() });
     }
 
@@ -245,7 +240,7 @@ RULES:
     const err = error as Error;
     console.error("[/api/ai/inline] Error:", err);
     return NextResponse.json(
-      { error: err.message || "Failed to process AI inline request." },
+      { error: "Failed to process AI inline request." },
       { status: 500 }
     );
   }

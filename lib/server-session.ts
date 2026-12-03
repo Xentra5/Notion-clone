@@ -5,6 +5,7 @@
  * Employs multiple fallback strategies to handle standard tokens, secure cookies,
  * proxies, and direct cookie decoding.
  */
+import crypto from "crypto";
 import { getToken, decode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { cookies } from "next/headers";
@@ -12,6 +13,13 @@ import { getServerSession } from "next-auth/next";
 import { authOptions } from "@/lib/auth";
 
 const SECRET = process.env.NEXTAUTH_SECRET;
+
+function safeEqual(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 export interface SessionUser {
   id: string;
@@ -27,13 +35,13 @@ export interface ServerSession {
  * Returns a session `{ user: { email, id, name } }` or null when unauthenticated.
  */
 export async function getSession(request?: NextRequest | Request | null): Promise<ServerSession | null> {
-  // Strategy 0: Internal Microservice authentication (if secret is configured)
+  // Strategy 0: Internal Microservice authentication (constant-time comparison)
   const internalSecret = process.env.RAG_INTERNAL_SECRET;
   if (internalSecret && request && "headers" in request) {
     const reqHeaders = request.headers;
-    const providedSecret = reqHeaders.get("x-rag-internal-secret");
-    const workspaceId = reqHeaders.get("x-workspace-id");
-    if (providedSecret && providedSecret === internalSecret && workspaceId) {
+    const providedSecret = reqHeaders.get("x-rag-internal-secret") || "";
+    const workspaceId = reqHeaders.get("x-workspace-id")?.trim().toLowerCase();
+    if (providedSecret && safeEqual(providedSecret, internalSecret) && workspaceId) {
       return {
         user: {
           id: workspaceId,
@@ -107,10 +115,11 @@ export async function getSession(request?: NextRequest | Request | null): Promis
 
   if (!token?.email) return null;
 
+  const normalizedEmail = (token.email as string).trim().toLowerCase();
   return {
     user: {
       id: (token.id as string | undefined) ?? (token.sub as string | undefined) ?? "",
-      email: token.email as string,
+      email: normalizedEmail,
       name: (token.name as string | undefined) ?? null,
     },
   };

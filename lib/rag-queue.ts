@@ -112,11 +112,16 @@ class RagAsyncQueueEngine {
 
   private async processIndexJob(job: RagIndexJob): Promise<void> {
     const url = process.env.RAG_SERVICE_URL || this.ragServiceUrl;
+    const internalSecret = process.env.RAG_INTERNAL_SECRET || "";
 
     try {
       const res = await fetch(`${url}/index-page`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(internalSecret ? { "X-Rag-Internal-Secret": internalSecret } : {}),
+          "X-Workspace-Id": job.workspaceId,
+        },
         body: JSON.stringify({
           workspaceId: job.workspaceId,
           pageId: job.pageId,
@@ -156,11 +161,16 @@ class RagAsyncQueueEngine {
 
     this.activeWorkers++;
     const url = process.env.RAG_SERVICE_URL || this.ragServiceUrl;
+    const internalSecret = process.env.RAG_INTERNAL_SECRET || "";
 
     try {
       const res = await fetch(`${url}/delete-page`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(internalSecret ? { "X-Rag-Internal-Secret": internalSecret } : {}),
+          "X-Workspace-Id": job.workspaceId,
+        },
         body: JSON.stringify({
           workspaceId: job.workspaceId,
           pageId: job.pageId,

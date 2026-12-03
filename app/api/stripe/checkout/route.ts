@@ -16,10 +16,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const { plan } = await request.json();
-    // SECURITY: Stripe price IDs are kept server-side only (no NEXT_PUBLIC_ prefix).
-    // Using NEXT_PUBLIC_ would bundle them into client JS — while not catastrophic,
-    // it reveals your pricing structure and can aid crafted checkout bypasses.
+    const body = await request.json().catch(() => null);
+    const plan = body?.plan;
+    if (plan !== "pro" && plan !== "ultimate") {
+      return NextResponse.json({ error: "Invalid subscription plan." }, { status: 400 });
+    }
+
     const priceId =
       plan === "ultimate"
         ? process.env.STRIPE_ULTIMATE_PRICE_ID
@@ -36,7 +38,8 @@ export async function POST(request: NextRequest) {
 
     const stripeSession = await createStripeCheckoutSession({
       userId: session.user.id || session.user.email,
-      userEmail: session.user.email,
+      userEmail: session.user.email.toLowerCase(),
+      plan,
       priceId,
       successUrl: `${appUrl}/dashboard?payment=success`,
       cancelUrl: `${appUrl}/dashboard?payment=cancelled`,
@@ -44,10 +47,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ url: stripeSession.url });
   } catch (error: unknown) {
-    const err = error as { message?: string };
     console.error("Stripe Checkout error:", error);
     return NextResponse.json(
-      { error: err?.message || "Internal Server Error" },
+      { error: "Failed to create checkout session." },
       { status: 500 }
     );
   }

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { Loader2, CheckCircle, XCircle, Users } from "lucide-react";
 import { toast } from "sonner";
 
@@ -10,20 +11,29 @@ type Status = "loading" | "success" | "error" | "already_accepted";
 export default function InviteAcceptClient() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { status: authStatus } = useSession();
   const [status, setStatus] = useState<Status>("loading");
   const [errorType, setErrorType] = useState<string>("");
   const [pageName, setPageName] = useState<string>("");
+  const acceptedRef = useRef(false);
 
   useEffect(() => {
+    const token = searchParams.get("token");
     const invited = searchParams.get("invited");
     const page = searchParams.get("page");
     const error = searchParams.get("error");
 
+    if (error) {
+      setErrorType(error);
+      setStatus("error");
+      return;
+    }
+
     if (invited === "accepted") {
-      const decoded = page ? decodeURIComponent(page) : "the page";
-      setPageName(decoded);
+      const label = page || "the page";
+      setPageName(label);
       setStatus("success");
-      toast.success(`You now have access to "${decoded}"`);
+      toast.success(`You now have access to "${label}"`);
       const timer = setTimeout(() => router.push("/dashboard"), 2500);
       return () => clearTimeout(timer);
     }
@@ -34,16 +44,66 @@ export default function InviteAcceptClient() {
       return () => clearTimeout(timer);
     }
 
-    if (error) {
-      setErrorType(error);
+    if (!token) {
       setStatus("error");
+      setErrorType("missing_token");
       return;
     }
 
-    // No recognised params — show error
-    setStatus("error");
-    setErrorType("unknown");
-  }, [searchParams, router]);
+    if (authStatus === "loading") return;
+
+    if (authStatus === "unauthenticated") {
+      const callbackUrl = `/invite/accept?token=${encodeURIComponent(token)}`;
+      router.replace(`/login?callbackUrl=${encodeURIComponent(callbackUrl)}`);
+      return;
+    }
+
+    if (acceptedRef.current) return;
+    acceptedRef.current = true;
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    void (async () => {
+      try {
+        const res = await fetch("/api/invite/accept", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          status?: string;
+          pageId?: string;
+          pageTitle?: string;
+          error?: string;
+        };
+
+        if (!res.ok) {
+          setErrorType(data.error || "server_error");
+          setStatus("error");
+          return;
+        }
+
+        const label = data.pageTitle || "the page";
+        setPageName(label);
+
+        if (data.status === "already_accepted") {
+          setStatus("already_accepted");
+        } else {
+          setStatus("success");
+          toast.success(`You now have access to "${label}"`);
+        }
+
+        const target = data.pageId ? `/dashboard/${data.pageId}` : "/dashboard";
+        timer = setTimeout(() => router.push(target), 2000);
+      } catch {
+        setErrorType("server_error");
+        setStatus("error");
+      }
+    })();
+
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [searchParams, router, authStatus]);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#0f0f0f] font-sans">
@@ -118,6 +178,8 @@ export default function InviteAcceptClient() {
                   ? "Invalid invite link"
                   : errorType === "invalid_token"
                   ? "Invite link expired"
+                  : errorType === "email_mismatch"
+                  ? "Wrong account"
                   : "Something went wrong"}
               </h1>
               <p className="text-sm text-neutral-400 mb-6">
@@ -125,6 +187,8 @@ export default function InviteAcceptClient() {
                   ? "This link is missing the invite token. Please use the original email link."
                   : errorType === "invalid_token"
                   ? "This invite link has already been used or has expired. Ask the page owner to send a new invitation."
+                  : errorType === "email_mismatch"
+                  ? "This invitation was sent to a different email address. Please sign in with the invited account."
                   : "We couldn't process your invitation. Please try again."}
               </p>
               <button

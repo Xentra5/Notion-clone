@@ -66,19 +66,36 @@ export async function POST(request: NextRequest) {
     }
 
     if (action === "incrementAiUsage") {
-      // Check if user is free and already hit the limit (3 messages)
-      if (user.plan === "free" && (user.aiUsageCount || 0) >= 3) {
-        return NextResponse.json({ 
-          error: "Free trial limit reached", 
-          limitReached: true,
-          plan: user.plan,
-          aiUsageCount: user.aiUsageCount 
-        }, { status: 403 });
+      if (user.plan === "free") {
+        const updated = await User.findOneAndUpdate(
+          { _id: user._id, plan: "free", aiUsageCount: { $lt: 3 } },
+          { $inc: { aiUsageCount: 1 } },
+          { returnDocument: "after" }
+        );
+        if (!updated) {
+          return NextResponse.json(
+            {
+              error: "Free trial limit reached",
+              limitReached: true,
+              plan: user.plan,
+              aiUsageCount: user.aiUsageCount,
+            },
+            { status: 403 }
+          );
+        }
+        return NextResponse.json({ success: true, aiUsageCount: updated.aiUsageCount, plan: updated.plan });
       }
 
-      user.aiUsageCount = (user.aiUsageCount || 0) + 1;
-      await user.save();
-      return NextResponse.json({ success: true, aiUsageCount: user.aiUsageCount, plan: user.plan });
+      const updated = await User.findByIdAndUpdate(
+        user._id,
+        { $inc: { aiUsageCount: 1 } },
+        { returnDocument: "after" }
+      );
+      return NextResponse.json({
+        success: true,
+        aiUsageCount: updated?.aiUsageCount ?? (user.aiUsageCount || 0) + 1,
+        plan: user.plan,
+      });
     }
 
     return NextResponse.json({ error: "Invalid action" }, { status: 400 });

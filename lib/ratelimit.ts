@@ -28,6 +28,60 @@ export interface RateLimitOptions {
   windowMs?: number; // duration window in ms
 }
 
+function getClientIp(req: NextRequest): string {
+  const realIp = req.headers.get("x-real-ip") || req.headers.get("cf-connecting-ip");
+  if (realIp?.trim()) return realIp.trim();
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
+    if (parts.length > 0) return parts[parts.length - 1];
+  }
+  return "127.0.0.1";
+}
+
+function isRedisRateLimitConfigured(): boolean {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  return Boolean(url && token && url.startsWith("http") && !token.includes("replace_with"));
+}
+
+async function checkRedisRateLimit(
+  key: string,
+  limit: number,
+  windowSec: number
+): Promise<{ success: boolean; limit: number; remaining: number } | null> {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return null;
+
+  try {
+    const redisKey = `ratelimit:${key}`;
+    const res = await fetch(`${url.replace(/\/+$/, "")}/pipeline`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify([
+        ["INCR", redisKey],
+        ["EXPIRE", redisKey, String(windowSec), "NX"],
+      ]),
+      signal: AbortSignal.timeout(2000),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as Array<{ result?: number }>;
+    const count = typeof data?.[0]?.result === "number" ? data[0].result : null;
+    if (count === null) return null;
+    return {
+      success: count <= limit,
+      limit,
+      remaining: Math.max(0, limit - count),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function checkRateLimit(
   req: NextRequest,
   keyPrefix = "global",
@@ -35,12 +89,17 @@ export async function checkRateLimit(
 ): Promise<{ success: boolean; limit: number; remaining: number }> {
   const limit = options.limit ?? 10;
   const windowMs = options.windowMs ?? 60 * 1000; // default 1 minute
-  const windowSec = Math.ceil(windowMs / 1000);
+  const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
 
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "127.0.0.1";
+  const ip = getClientIp(req);
   const key = `${keyPrefix}:${ip}`;
-  const now = Date.now();
 
+  if (isRedisRateLimitConfigured()) {
+    const distributed = await checkRedisRateLimit(key, limit, windowSec);
+    if (distributed) return distributed;
+  }
+
+  const now = Date.now();
   const record = memoryStore.get<RateLimitRecord>(key);
 
   // No record or previous window has expired — start a fresh window

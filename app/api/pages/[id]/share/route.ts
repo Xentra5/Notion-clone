@@ -5,6 +5,7 @@
  * POST   /api/pages/:id/share  — invite a collaborator by email
  * DELETE /api/pages/:id/share  — remove a collaborator
  */
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -13,6 +14,7 @@ import Collaboration from "@/lib/models/collaboration";
 import Notification from "@/lib/models/notification";
 import { sendInviteEmail } from "@/lib/email";
 import { serverCache } from "@/lib/cache";
+import { checkRateLimit } from "@/lib/ratelimit";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -29,12 +31,16 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id: pageId } = await params;
+    if (!mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+    const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
 
     // Verify the requester owns (or has access to) this page
     const page = await Page.findOne({
       _id: pageId,
-      userId: session.user.email,
+      userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
       .select("_id title")
@@ -44,7 +50,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       // Also allow collaborators to see the list
       const collab = await Collaboration.findOne({
         pageId,
-        invitedEmail: session.user.email,
+        invitedEmail: userEmail,
         status: "accepted",
       }).lean();
       if (!collab) {
@@ -79,7 +85,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const rl = await checkRateLimit(request, "page_share", { limit: 20, windowMs: 60_000 });
+    if (!rl.success) {
+      return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+    }
+
     const { id: pageId } = await params;
+    if (!mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+    const userEmail = session.user.email.toLowerCase();
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
@@ -96,7 +111,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     // Verify ownership
     const page = await Page.findOne({
       _id: pageId,
-      userId: session.user.email,
+      userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
       .select("_id title permission")
@@ -110,7 +125,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (typeof isPublic === "boolean") {
       const newPermission = isPublic ? "Public" : "Private";
       await Page.findByIdAndUpdate(pageId, { $set: { permission: newPermission } });
-      serverCache.invalidate(`page:doc:${pageId}:${session.user.email}`);
+      serverCache.invalidate(`page:doc:${pageId}:${userEmail}`);
+      serverCache.invalidate(`pages:list:${userEmail}`);
+      serverCache.invalidatePrefix(`pages:workspace:${userEmail}`);
       return NextResponse.json({ success: true, permission: newPermission });
     }
 
@@ -144,7 +161,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           acceptedAt: null,
         },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: "after" }
     );
 
     // Build the accept URL
@@ -202,6 +219,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     const { id: pageId } = await params;
+    if (!mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+    const userEmail = session.user.email.toLowerCase();
     const body = await request.json().catch(() => null);
     const email =
       typeof body?.email === "string" ? body.email.toLowerCase().trim() : null;
@@ -215,7 +236,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     // Verify ownership
     const page = await Page.findOne({
       _id: pageId,
-      userId: session.user.email,
+      userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
       .select("_id")

@@ -16,24 +16,24 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Too many requests" }, { status: 429 });
     }
 
-    const { plan } = await request.json();
+    const body = await request.json().catch(() => null);
+    const plan = body?.plan;
 
-    // SECURITY: Only accept known plan values — never trust arbitrary strings from the client
-    const VALID_PLANS = ["pro", "ultimate"] as const;
-    const safePlan = VALID_PLANS.includes(plan) ? plan : "pro";
+    // SECURITY: Reject invalid plan values explicitly instead of defaulting silently
+    if (plan !== "pro" && plan !== "ultimate") {
+      return NextResponse.json({ error: "Invalid subscription plan." }, { status: 400 });
+    }
 
     // Prices in paise (₹499 = 49900, ₹999 = 99900)
-    const amount = safePlan === "ultimate" ? 99900 : 49900;
+    const amount = plan === "ultimate" ? 99900 : 49900;
 
     const order = await createRazorpayOrder({
       amount,
       currency: "INR",
       receipt: `rcpt_${Date.now()}`,
       notes: {
-        userEmail: session.user.email,
-        // Store the authoritative plan in Razorpay order notes.
-        // The verify endpoint reads it from here, NOT from the client body.
-        plan: safePlan,
+        userEmail: session.user.email.toLowerCase(),
+        plan,
       },
     });
 
@@ -44,10 +44,9 @@ export async function POST(request: NextRequest) {
       keyId: process.env.RAZORPAY_KEY_ID,
     });
   } catch (error: unknown) {
-    const err = error as { message?: string };
     console.error("Razorpay Order Error:", error);
     return NextResponse.json(
-      { error: err?.message || "Internal Server Error" },
+      { error: "Failed to create payment order." },
       { status: 500 }
     );
   }

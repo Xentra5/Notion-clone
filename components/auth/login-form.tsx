@@ -30,6 +30,11 @@ export default function LoginForm() {
 
   const errorParam = searchParams.get("error");
   const signupParam = searchParams.get("signup");
+  const rawCallbackUrl = searchParams.get("callbackUrl");
+  const safeCallbackUrl =
+    rawCallbackUrl && rawCallbackUrl.startsWith("/") && !rawCallbackUrl.startsWith("//")
+      ? rawCallbackUrl
+      : "/dashboard";
   const computedMessage =
     errorParam === "AccountExists"
       ? "You already have an account created with email & password. Please log in with your password below."
@@ -47,9 +52,9 @@ export default function LoginForm() {
   useEffect(() => {
     router.prefetch("/dashboard");
     if (status === "authenticated") {
-      router.replace("/dashboard");
+      router.replace(safeCallbackUrl);
     }
-  }, [status, router]);
+  }, [status, router, safeCallbackUrl]);
 
   async function handleEmailSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,7 +74,7 @@ export default function LoginForm() {
         return;
       }
 
-      router.push("/dashboard");
+      router.push(safeCallbackUrl);
       router.refresh();
     } catch {
       setMessage("We could not sign you in. Please check your credentials and try again.");
@@ -79,7 +84,7 @@ export default function LoginForm() {
 
   async function handleProviderSignIn(provider: SocialProvider) {
     setMessage("");
-    await signIn(provider, { callbackUrl: "/dashboard" });
+    await signIn(provider, { callbackUrl: safeCallbackUrl });
   }
 
   function showUnavailableMessage(providerName: string) {

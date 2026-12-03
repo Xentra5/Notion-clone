@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
+import { connectToDatabase } from "@/lib/mongodb";
+import User from "@/lib/models/user";
 import { serverCache, hashQuery } from "@/lib/cache";
 import { checkRateLimit } from "@/lib/ratelimit";
 
@@ -22,6 +24,26 @@ export async function POST(request: NextRequest) {
   const rl = await checkRateLimit(request, "meeting_summary", { limit: 10, windowMs: 60_000 });
   if (!rl.success) {
     return NextResponse.json({ error: "Too many requests. Please wait a moment." }, { status: 429 });
+  }
+
+  const userEmail = session.user.email.toLowerCase();
+  await connectToDatabase();
+  const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
+  if (userDoc && userDoc.plan === "free") {
+    const incremented = await User.findOneAndUpdate(
+      { email: userEmail, plan: "free", aiUsageCount: { $lt: 3 } },
+      { $inc: { aiUsageCount: 1 } },
+      { returnDocument: "after" }
+    );
+    if (!incremented) {
+      return NextResponse.json(
+        {
+          error: "You have reached your 3 free AI queries on the Free tier. Upgrade to Pro for unlimited AI.",
+          quotaExceeded: true,
+        },
+        { status: 403 }
+      );
+    }
   }
 
   const body = await request.json().catch(() => null);

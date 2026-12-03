@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { ExternalLink, Globe, Loader2 } from "lucide-react";
+import { sanitizeSafeUrl } from "@/lib/url-safety";
 
 interface WebBookmarkBlockProps {
   url?: string;
@@ -44,8 +45,12 @@ export function WebBookmarkBlock({ url, onUpdateUrl }: WebBookmarkBlockProps) {
 
   const handleCreateBookmark = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputUrl.trim() || !onUpdateUrl) return;
-    onUpdateUrl(inputUrl.trim());
+    const trimmed = inputUrl.trim();
+    if (!trimmed || !onUpdateUrl) return;
+    const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+    const safeUrl = sanitizeSafeUrl(candidate);
+    if (!safeUrl) return;
+    onUpdateUrl(safeUrl);
   };
 
   if (!url) {
@@ -81,15 +86,16 @@ export function WebBookmarkBlock({ url, onUpdateUrl }: WebBookmarkBlockProps) {
     );
   }
 
+  const safeHref = sanitizeSafeUrl(url) || "#";
   const title = ogData?.title || url;
   const description = ogData?.description;
-  const image = ogData?.image;
+  const image = sanitizeSafeUrl(ogData?.image);
   const domain = ogData?.domain || url;
-  const favicon = ogData?.favicon;
+  const favicon = sanitizeSafeUrl(ogData?.favicon);
 
   return (
     <a
-      href={url}
+      href={safeHref}
       target="_blank"
       rel="noopener noreferrer"
       className="my-2 group block rounded-xl border border-foreground/10 bg-foreground/[0.02] hover:bg-foreground/[0.04] dark:bg-foreground/[0.03] dark:hover:bg-foreground/[0.06] transition-all overflow-hidden select-none"

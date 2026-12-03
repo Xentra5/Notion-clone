@@ -1,9 +1,11 @@
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import AgentMemory from "@/lib/models/agent-memory";
 import AgentSession from "@/lib/models/agent-session";
 import AgentActionLog from "@/lib/models/agent-action-log";
+import User from "@/lib/models/user";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { cleanAiText } from "@/lib/clean-ai-text";
 
@@ -78,22 +80,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
 
+    // Enforce & atomically increment free-tier quota
+    const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
+    if (userDoc && userDoc.plan === "free") {
+      const incremented = await User.findOneAndUpdate(
+        { email: userEmail, plan: "free", aiUsageCount: { $lt: 3 } },
+        { $inc: { aiUsageCount: 1 } },
+        { returnDocument: "after" }
+      );
+      if (!incremented) {
+        return NextResponse.json(
+          {
+            error: "You have reached your 3 free AI queries on the Free tier. Upgrade to Pro for unlimited AI.",
+            quotaExceeded: true,
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     // 4. Fetch persistent user memories
-    const userMemories = await AgentMemory.find({ userId: session.user.email })
+    const userMemories = await AgentMemory.find({ userId: userEmail })
       .sort({ createdAt: -1 })
       .limit(15)
       .lean();
 
     const memoryStrings = userMemories.map((m) => m.content);
 
-    const rawCookie = request.headers.get("cookie") || "";
-    const sessionToken =
-      rawCookie ||
-      request.cookies.get("next-auth.session-token")?.value ||
-      request.cookies.get("__Secure-next-auth.session-token")?.value ||
-      "";
+    // Only fall back to forwarding session cookie in non-production dev when RAG_INTERNAL_SECRET is unset
+    const rawCookie =
+      !RAG_INTERNAL_SECRET && process.env.NODE_ENV !== "production"
+        ? request.headers.get("cookie") || ""
+        : "";
 
     // 5. Query Python LangChain Microservice
     //    SECURITY: The Gemini API key is NOT forwarded here — the Python service
@@ -105,15 +126,13 @@ export async function POST(request: NextRequest) {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          // Service-to-service authentication header (replaces session cookie forwarding)
-          "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET,
-          // Scoped identity header — Python agent acts on behalf of this user
-          "X-Workspace-Id": session.user.email,
+          ...(RAG_INTERNAL_SECRET ? { "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET } : {}),
+          "X-Workspace-Id": userEmail,
         },
         body: JSON.stringify({
           message: sanitizeForPrompt(message.trim()),
-          sessionToken,
-          workspaceId: session.user.email,
+          sessionToken: rawCookie,
+          workspaceId: userEmail,
           nextjsBaseUrl: NEXTJS_BASE_URL,
           history: Array.isArray(history) ? history.slice(-12) : [],
           persona: personaId,
@@ -188,9 +207,9 @@ export async function POST(request: NextRequest) {
         timestamp: new Date(),
       };
 
-      if (currentSessionId) {
+      if (currentSessionId && mongoose.Types.ObjectId.isValid(currentSessionId)) {
         await AgentSession.findOneAndUpdate(
-          { _id: currentSessionId, userId: session.user.email },
+          { _id: currentSessionId, userId: userEmail },
           {
             $push: { messages: { $each: [userMsg, assistantMsg] } },
             $set: { lastMessageAt: new Date(), personaId },
@@ -199,7 +218,7 @@ export async function POST(request: NextRequest) {
       } else {
         const titleSnippet = message.trim().slice(0, 35) + (message.trim().length > 35 ? "…" : "");
         const newSession = await AgentSession.create({
-          userId: session.user.email,
+          userId: userEmail,
           title: titleSnippet || "New Chat",
           personaId,
           messages: [userMsg, assistantMsg],

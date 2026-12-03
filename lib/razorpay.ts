@@ -14,7 +14,12 @@ export function verifyRazorpaySignature({
   const hmac = crypto.createHmac("sha256", secret);
   hmac.update(`${orderId}|${paymentId}`);
   const generatedSignature = hmac.digest("hex");
-  return generatedSignature === signature;
+  const expectedBuf = Buffer.from(generatedSignature, "utf8");
+  const providedBuf = Buffer.from(signature, "utf8");
+  if (expectedBuf.length !== providedBuf.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(expectedBuf, providedBuf);
 }
 
 export async function createRazorpayOrder({

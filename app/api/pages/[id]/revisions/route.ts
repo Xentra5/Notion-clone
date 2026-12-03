@@ -1,8 +1,12 @@
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Revision from "@/lib/models/revision";
 import Page from "@/lib/models/page";
+import { checkPageAccess } from "@/lib/page-access";
+import { serverCache } from "@/lib/cache";
+import { ragQueue } from "@/lib/rag-queue";
 
 export async function GET(
   request: NextRequest,
@@ -14,11 +18,20 @@ export async function GET(
     if (!session?.user?.email) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
 
     await connectToDatabase();
+    const access = await checkPageAccess(pageId, session.user.email, "view");
+    if (!access.allowed) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
     const revisions = await Revision.find({ pageId })
       .sort({ createdAt: -1 })
-      .limit(30);
+      .limit(30)
+      .lean();
 
     return NextResponse.json({ revisions });
   } catch (error) {
@@ -37,12 +50,26 @@ export async function POST(
     if (!session?.user?.email) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
+    if (!mongoose.Types.ObjectId.isValid(pageId)) {
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
 
-    const { action, revisionId } = await request.json();
+    const body = await request.json().catch(() => null);
+    const { action, revisionId } = (body && typeof body === "object" ? body : {}) as {
+      action?: string;
+      revisionId?: string;
+    };
+
     await connectToDatabase();
+    const access = await checkPageAccess(pageId, session.user.email, "edit");
+    if (!access.allowed || !access.page) {
+      return NextResponse.json({ error: "Page not found or access denied" }, { status: 404 });
+    }
+
+    const ownerEmail = access.page.userId.toLowerCase();
 
     if (action === "createSnapshot") {
-      const page = await Page.findById(pageId);
+      const page = await Page.findById(pageId).select("title blocks").lean();
       if (!page) {
         return NextResponse.json({ error: "Page not found" }, { status: 404 });
       }
@@ -51,14 +78,18 @@ export async function POST(
         pageId,
         title: page.title,
         blocks: page.blocks,
-        createdBy: session.user.email,
+        createdBy: session.user.email.toLowerCase(),
       });
 
       return NextResponse.json({ success: true, revision });
     }
 
-    if (action === "restoreSnapshot" && revisionId) {
-      const revision = await Revision.findById(revisionId);
+    if (action === "restoreSnapshot" && typeof revisionId === "string") {
+      if (!mongoose.Types.ObjectId.isValid(revisionId)) {
+        return NextResponse.json({ error: "Revision not found" }, { status: 404 });
+      }
+
+      const revision = await Revision.findOne({ _id: revisionId, pageId }).lean();
       if (!revision) {
         return NextResponse.json({ error: "Revision not found" }, { status: 404 });
       }
@@ -69,8 +100,29 @@ export async function POST(
           title: revision.title,
           blocks: revision.blocks,
         },
-        { returnDocument: "after" }
+        { returnDocument: "after", lean: true }
       );
+
+      if (updatedPage) {
+        serverCache.invalidate(`page:doc:${pageId}:${ownerEmail}`);
+        serverCache.invalidate(`page:doc:${pageId}:${session.user.email.toLowerCase()}`);
+        serverCache.invalidate(`pages:list:${ownerEmail}`);
+        serverCache.invalidatePrefix(`pages:workspace:${ownerEmail}`);
+        serverCache.invalidatePrefix(`ai:res:${ownerEmail}`);
+
+        ragQueue.enqueueIndex({
+          workspaceId: ownerEmail,
+          pageId,
+          title: updatedPage.title || "Untitled",
+          blocks: (updatedPage.blocks || []).map(
+            (b: { id: string; type: string; properties?: { text?: string } }) => ({
+              id: b.id,
+              type: b.type,
+              text: b.properties?.text || "",
+            })
+          ),
+        });
+      }
 
       return NextResponse.json({ success: true, page: updatedPage });
     }

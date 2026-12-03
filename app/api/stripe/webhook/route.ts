@@ -4,7 +4,9 @@ import { connectToDatabase } from "@/lib/mongodb";
 import User from "@/lib/models/user";
 
 interface StripeSession {
+  id?: string;
   customer_email?: string;
+  payment_status?: string;
   metadata?: Record<string, string>;
   customer?: string;
   subscription?: string;
@@ -12,9 +14,12 @@ interface StripeSession {
 
 interface StripeSubscription {
   id: string;
+  status?: string;
+  current_period_end?: number;
 }
 
 interface StripeEvent {
+  id?: string;
   type: string;
   data: { object: Record<string, unknown> };
 }
@@ -46,15 +51,39 @@ export async function POST(request: NextRequest) {
   switch (event.type) {
     case "checkout.session.completed": {
       const session = event.data.object as StripeSession;
-      const userEmail = session.customer_email || session.metadata?.userEmail;
+      if (session.payment_status && session.payment_status !== "paid") {
+        break;
+      }
+      const userEmail = (session.metadata?.userEmail || session.customer_email)?.toLowerCase();
+      const metaPlan = session.metadata?.plan;
+      const plan = metaPlan === "pro" || metaPlan === "ultimate" ? metaPlan : "pro";
+
       if (userEmail) {
         await User.findOneAndUpdate(
-          { email: userEmail.toLowerCase() },
+          { email: userEmail },
           {
-            plan: session.metadata?.plan || "pro",
-            stripeCustomerId: session.customer as string,
-            stripeSubscriptionId: session.subscription as string,
+            plan,
+            stripeCustomerId: typeof session.customer === "string" ? session.customer : null,
+            stripeSubscriptionId: typeof session.subscription === "string" ? session.subscription : null,
           }
+        );
+      }
+      break;
+    }
+    case "customer.subscription.updated": {
+      const subscription = event.data.object as unknown as StripeSubscription;
+      const isActive = subscription.status === "active" || subscription.status === "trialing";
+      const updateFields: Record<string, unknown> = {};
+      if (typeof subscription.current_period_end === "number") {
+        updateFields.stripeCurrentPeriodEnd = new Date(subscription.current_period_end * 1000);
+      }
+      if (!isActive && subscription.status && subscription.status !== "incomplete") {
+        updateFields.plan = "free";
+      }
+      if (Object.keys(updateFields).length > 0) {
+        await User.findOneAndUpdate(
+          { stripeSubscriptionId: subscription.id },
+          updateFields
         );
       }
       break;
@@ -67,6 +96,7 @@ export async function POST(request: NextRequest) {
           plan: "free",
           stripeSubscriptionId: null,
           stripePriceId: null,
+          stripeCurrentPeriodEnd: null,
         }
       );
       break;

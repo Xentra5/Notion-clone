@@ -5,6 +5,7 @@
  * POST /api/notifications          — mark as read (body: { id } or { all: true })
  * PATCH /api/notifications         — legacy compat (kept for existing callers)
  */
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -81,6 +82,9 @@ export async function POST(request: NextRequest) {
     }
 
     if (body.id) {
+      if (typeof body.id !== "string" || !mongoose.Types.ObjectId.isValid(body.id)) {
+        return NextResponse.json({ error: "Invalid notification id" }, { status: 400 });
+      }
       await Notification.findOneAndUpdate(
         { _id: body.id, recipientEmail: userEmail },
         { $set: { isRead: true } }

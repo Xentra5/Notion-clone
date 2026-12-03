@@ -2,8 +2,6 @@ import { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import GithubProvider from 'next-auth/providers/github'
 import GoogleProvider from 'next-auth/providers/google'
-import AppleProvider from 'next-auth/providers/apple'
-import FacebookProvider from 'next-auth/providers/facebook'
 import bcryptjs from 'bcryptjs'
 
 import { connectToDatabase } from '@/lib/mongodb'
@@ -41,10 +39,10 @@ export const authOptions: NextAuthOptions = {
         await connectToDatabase();
 
         const user = await User.findOne({ email: credentials.email.trim().toLowerCase() })
-          .select("_id name email image password plan")
+          .select("_id name email image password plan aiUsageCount")
           .lean();
         if (!user || !user.password) {
-          throw new Error('No account found with that email');
+          throw new Error('Invalid email or password');
         }
 
         const isPasswordCorrect = await bcryptjs.compare(
@@ -52,7 +50,7 @@ export const authOptions: NextAuthOptions = {
           user.password
         );
         if (!isPasswordCorrect) {
-          throw new Error('Incorrect password');
+          throw new Error('Invalid email or password');
         }
 
         return {
@@ -74,12 +72,18 @@ export const authOptions: NextAuthOptions = {
   },
 
   callbacks: {
-    async signIn({ user, account }) {
+    async signIn({ user, account, profile }) {
       if (account && account.provider !== 'credentials') {
         try {
           await connectToDatabase();
           const email = user.email?.trim().toLowerCase();
           if (!email) return '/login?error=InvalidEmail';
+
+          // Require verified email when the OAuth provider supplies an email_verified claim
+          const emailVerified = (profile as { email_verified?: boolean } | undefined)?.email_verified;
+          if (account.provider === 'google' && emailVerified === false) {
+            return '/login?error=OAuthError';
+          }
 
           const existingUser = await User.findOne({ email });
           if (existingUser) {

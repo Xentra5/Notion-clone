@@ -21,6 +21,11 @@
  */
 
 import nodemailer from "nodemailer";
+import { escapeHtml, sanitizeSafeUrl } from "@/lib/url-safety";
+
+function stripHeaderNewlines(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
 
 interface InviteEmailParams {
   /** Invitee's email address */
@@ -48,7 +53,8 @@ const ROLE_LABELS: Record<string, string> = {
  */
 function buildInviteHtml(params: InviteEmailParams): string {
   const { inviterName, pageTitle, inviteUrl, role } = params;
-  const roleLabel = ROLE_LABELS[role] ?? role;
+  const roleLabel = escapeHtml(ROLE_LABELS[role] ?? role);
+  const safeInviteUrl = escapeHtml(sanitizeSafeUrl(inviteUrl) || "#");
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -90,12 +96,12 @@ function buildInviteHtml(params: InviteEmailParams): string {
           <div class="page-role">You can ${roleLabel}</div>
         </div>
       </div>
-      <a href="${inviteUrl}" class="cta">Accept invitation</a>
+      <a href="${safeInviteUrl}" class="cta">Accept invitation</a>
     </div>
     <div class="footer">
       <p class="footer-text">
         If the button above doesn't work, paste this URL into your browser:<br/>
-        <span class="footer-url">${inviteUrl}</span>
+        <span class="footer-url">${safeInviteUrl}</span>
       </p>
       <p class="footer-text" style="margin-top:12px">
         If you weren't expecting this invitation you can safely ignore this email.
@@ -106,24 +112,14 @@ function buildInviteHtml(params: InviteEmailParams): string {
 </html>`;
 }
 
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-/**
- * Send a page-share invitation email.
- *
- * In non-production environments the invite URL is logged to console
- * rather than actually sent, so you don't need real SMTP credentials
- * to test the full invite → accept flow.
- */
 export async function sendInviteEmail(params: InviteEmailParams): Promise<void> {
-  const { to, inviterName, pageTitle, inviteUrl } = params;
+  const to = stripHeaderNewlines(params.to);
+  const inviterName = stripHeaderNewlines(params.inviterName);
+  const pageTitle = stripHeaderNewlines(params.pageTitle);
+  const inviteUrl = sanitizeSafeUrl(params.inviteUrl);
+  if (!inviteUrl) {
+    throw new Error("Invalid invite URL");
+  }
 
   // ── Dev / test shortcut ────────────────────────────────────────────────────
   const isDev = process.env.NODE_ENV !== "production";
@@ -155,7 +151,7 @@ export async function sendInviteEmail(params: InviteEmailParams): Promise<void> 
     from: process.env.EMAIL_FROM ?? `"Notion Clone" <${process.env.EMAIL_USER}>`,
     to,
     subject: `${inviterName} invited you to "${pageTitle}"`,
-    html: buildInviteHtml(params),
+    html: buildInviteHtml({ ...params, to, inviterName, pageTitle, inviteUrl }),
     text: `${inviterName} invited you to collaborate on "${pageTitle}".\n\nAccept the invitation: ${inviteUrl}`,
   });
 }

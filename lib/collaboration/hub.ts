@@ -143,6 +143,35 @@ class CollaborationHub {
   }
 
   /**
+   * Refresh heartbeat timestamp for an active connection so idle viewers stay connected.
+   */
+  touchSubscriber(pageId: string, connectionId: string): void {
+    const sub = this.rooms.get(pageId)?.get(connectionId);
+    if (sub) {
+      sub.user.lastSeen = Date.now();
+    }
+  }
+
+  /**
+   * Update presence for all active connections belonging to `email` on `pageId`
+   * when the client does not supply a specific connectionId.
+   */
+  updatePresenceByEmail(
+    pageId: string,
+    email: string,
+    data: { x?: number; y?: number; blockId?: string }
+  ): void {
+    const room = this.rooms.get(pageId);
+    if (!room) return;
+    const normalized = email.trim().toLowerCase();
+    for (const [connId, sub] of room.entries()) {
+      if (sub.user.email.toLowerCase() === normalized) {
+        this.updatePresence(pageId, connId, data);
+      }
+    }
+  }
+
+  /**
    * Broadcast a notification when a document is updated.
    */
   notifyPageUpdated(pageId: string, byUserEmail: string, title?: string): void {

@@ -1,3 +1,5 @@
+import { escapeHtml } from "@/lib/url-safety";
+
 export interface BlockItem {
   id: string;
   type: string;
@@ -182,12 +184,16 @@ export function exportToPdfPrint(title: string, blocks: BlockItem[]) {
   const mdContent = blocksToMarkdown(title, blocks);
   const printWindow = window.open("", "_blank");
   if (!printWindow) return;
+  printWindow.opener = null;
+
+  const safeTitle = escapeHtml(title || "Document");
+  const safeContent = escapeHtml(mdContent);
 
   printWindow.document.write(`
     <!DOCTYPE html>
     <html>
       <head>
-        <title>${title || "Document"}</title>
+        <title>${safeTitle}</title>
         <style>
           body { font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; padding: 40px; color: #111; line-height: 1.6; }
           h1 { font-size: 28px; margin-bottom: 20px; border-bottom: 2px solid #eee; padding-bottom: 10px; }
@@ -198,7 +204,7 @@ export function exportToPdfPrint(title: string, blocks: BlockItem[]) {
         </style>
       </head>
       <body>
-        <pre style="white-space: pre-wrap; font-family: inherit;">${mdContent}</pre>
+        <pre style="white-space: pre-wrap; font-family: inherit;">${safeContent}</pre>
       </body>
     </html>
   `);

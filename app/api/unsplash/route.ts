@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSession } from "@/lib/server-session";
+import { checkRateLimit } from "@/lib/ratelimit";
 
 const PRESET_COVERS = [
   {
@@ -40,6 +42,16 @@ const PRESET_COVERS = [
 ];
 
 export async function GET(request: NextRequest) {
+  const session = await getSession(request);
+  if (!session?.user?.email) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const rl = await checkRateLimit(request, "unsplash_search", { limit: 30, windowMs: 60_000 });
+  if (!rl.success) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
   const { searchParams } = new URL(request.url);
   const query = searchParams.get("query");
   const accessKey = process.env.UNSPLASH_ACCESS_KEY;

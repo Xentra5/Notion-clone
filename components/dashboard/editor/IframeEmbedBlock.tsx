@@ -205,13 +205,32 @@ export function IframeEmbedBlock({ url: initialUrl, onUpdateUrl }: IframeEmbedBl
     if (!target) return;
 
     let normalized = target;
-    if (!/^https?:\/\//i.test(normalized)) {
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) {
       normalized = "https://" + normalized;
     }
 
-    const det = detectProvider(normalized);
+    let parsed: URL;
+    try {
+      parsed = new URL(normalized);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        setError("Only http and https embed URLs are supported.");
+        setIsLoading(false);
+        return;
+      }
+      if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
+        setError("Embedding same-origin URLs is not permitted.");
+        setIsLoading(false);
+        return;
+      }
+    } catch {
+      setError("Invalid embed URL.");
+      setIsLoading(false);
+      return;
+    }
+
+    const det = detectProvider(parsed.toString());
     const meta = EMBED_META[det];
-    const transformed = meta.transform(normalized);
+    const transformed = meta.transform(parsed.toString());
 
     setProvider(det);
     setIsLoading(true);

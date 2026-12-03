@@ -93,7 +93,7 @@ export function MermaidBlock({ code: initialCode, onUpdateCode }: MermaidBlockPr
       mermaid.initialize({
         startOnLoad: false,
         theme: document.documentElement.classList.contains("dark") ? "dark" : "default",
-        securityLevel: "loose",
+        securityLevel: "strict",
         fontFamily: "Inter, sans-serif",
       });
       const id = diagramId.current;

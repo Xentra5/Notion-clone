@@ -99,13 +99,24 @@ class LocalStoreEngine {
       try {
         this.channel = new BroadcastChannel("notion_local_sync");
         this.channel.onmessage = (event) => {
-          const { type, pageId, data } = event.data || {};
-          if (type === "page_updated" && data) {
+          const payload = event.data;
+          if (!payload || typeof payload !== "object") return;
+          const { type, pageId, data } = payload as {
+            type?: unknown;
+            pageId?: unknown;
+            data?: unknown;
+          };
+          if (typeof type !== "string") return;
+          if (type === "page_updated" && data && typeof data === "object" && typeof (data as Page)._id === "string") {
             this.memoryPages.set((data as Page)._id, data as Page);
-          } else if (type === "page_deleted" && pageId) {
+          } else if (type === "page_deleted" && typeof pageId === "string") {
             this.memoryPages.delete(pageId);
           }
-          this.notifyListeners({ type, pageId, data });
+          this.notifyListeners({
+            type,
+            pageId: typeof pageId === "string" ? pageId : undefined,
+            data,
+          });
         };
       } catch {
         this.channel = null;
@@ -338,17 +349,22 @@ class LocalStoreEngine {
 
       for (const mut of mutations) {
         try {
+          let res: Response | null = null;
           if (mut.type === "update" && mut.payload) {
-            await fetch(`/api/pages/${mut.pageId}`, {
+            res = await fetch(`/api/pages/${mut.pageId}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(mut.payload),
             });
           } else if (mut.type === "delete") {
-            await fetch(`/api/pages/${mut.pageId}`, { method: "DELETE" });
+            res = await fetch(`/api/pages/${mut.pageId}`, { method: "DELETE" });
           }
 
-          // Remove successfully synced mutation from persistent queue
+          if (res && !res.ok && res.status >= 500) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+
+          // Remove successfully synced (or permanently rejected 4xx) mutation from persistent queue
           const txDone = db.transaction(STORE_MUTATIONS, "readwrite");
           txDone.objectStore(STORE_MUTATIONS).delete(mut.id);
         } catch (err) {
