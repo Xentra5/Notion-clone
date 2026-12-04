@@ -26,7 +26,7 @@ export const metadata: Metadata = {
 
   icons: {
     icon: [
-      { url: "notion-svgrepo-com.svg", media: "(prefers-color-scheme: light)" },
+      { url: "/notion-svgrepo-com.svg", media: "(prefers-color-scheme: light)" },
       { url: "/notion-svgrepo-com.svg", media: "(prefers-color-scheme: dark)" },
     ],
   },
@@ -52,7 +52,7 @@ export default function RootLayout({
         >
           <AuthProvider>
             {children}
-            <Toaster position="bottom-right" theme="dark" closeButton />
+            <Toaster position="bottom-right" theme="system" closeButton />
           </AuthProvider>
         </ThemeProvider>
       </body>

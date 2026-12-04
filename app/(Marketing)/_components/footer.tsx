@@ -20,13 +20,15 @@ export const Footer = () => {
               Get Notion free
             </Button>
           </Link>
-          <Button
-            variant="secondary"
-            className="h-11 rounded-lg bg-[#eaf4ff] px-6 text-[16px] font-bold text-[#005fad] hover:bg-[#dceeff]"
-          >
-            Request a demo
-            <ArrowRight className="h-4 w-4" />
-          </Button>
+          <Link href="/request-demo">
+            <Button
+              variant="secondary"
+              className="h-11 rounded-lg bg-[#eaf4ff] px-6 text-[16px] font-bold text-[#005fad] hover:bg-[#dceeff]"
+            >
+              Request a demo
+              <ArrowRight className="h-4 w-4" />
+            </Button>
+          </Link>
         </div>
       </div>
 
@@ -85,20 +87,20 @@ export const Footer = () => {
 
           {/* Product links */}
           <div className="flex flex-col gap-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Download</h4>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">iOS & Android</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Mac & Windows</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Calendar</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Web Clipper</a>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Product</h4>
+            <Link href="/product" className="text-sm text-neutral-600 hover:text-black transition">Workspace &amp; Editor</Link>
+            <Link href="/developers" className="text-sm text-neutral-600 hover:text-black transition">Developers &amp; API</Link>
+            <Link href="/dashboard/calendar" className="text-sm text-neutral-600 hover:text-black transition">Calendar</Link>
+            <Link href="/dashboard/agent" className="text-sm text-neutral-600 hover:text-black transition">AI Agent</Link>
           </div>
 
           {/* Notion for links */}
           <div className="flex flex-col gap-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Notion for</h4>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Enterprise</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Startups</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Small business</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Personal</a>
+            <Link href="/enterprise" className="text-sm text-neutral-600 hover:text-black transition">Enterprise</Link>
+            <Link href="/solutions" className="text-sm text-neutral-600 hover:text-black transition">Startups</Link>
+            <Link href="/solutions" className="text-sm text-neutral-600 hover:text-black transition">Small business</Link>
+            <Link href="/signup" className="text-sm text-neutral-600 hover:text-black transition">Personal</Link>
           </div>
 
           {/* Resources links */}
@@ -106,19 +108,18 @@ export const Footer = () => {
             <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Resources</h4>
             <Link href="/help" className="text-sm text-neutral-600 hover:text-black transition">Help center</Link>
             <Link href="/pricing" className="text-sm text-neutral-600 hover:text-black transition">Pricing</Link>
-            <Link href="/resources" className="text-sm text-neutral-600 hover:text-black transition">Guides & Blog</Link>
+            <Link href="/resources" className="text-sm text-neutral-600 hover:text-black transition">Guides &amp; Blog</Link>
             <Link href="/resources" className="text-sm text-neutral-600 hover:text-black transition">Community</Link>
-            <Link href="/resources" className="text-sm text-neutral-600 hover:text-black transition">Templates</Link>
+            <Link href="/dashboard/templates" className="text-sm text-neutral-600 hover:text-black transition">Templates</Link>
           </div>
 
           {/* Company links */}
           <div className="flex flex-col gap-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-400">Company</h4>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">About us</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Careers</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Security</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Status</a>
-            <a href="#" className="text-sm text-neutral-600 hover:text-black transition">Terms & privacy</a>
+            <Link href="/product" className="text-sm text-neutral-600 hover:text-black transition">About Notion</Link>
+            <Link href="/enterprise" className="text-sm text-neutral-600 hover:text-black transition">Security</Link>
+            <Link href="/request-demo" className="text-sm text-neutral-600 hover:text-black transition">Contact sales</Link>
+            <Link href="/help" className="text-sm text-neutral-600 hover:text-black transition">Support</Link>
           </div>
         </div>
       </div>

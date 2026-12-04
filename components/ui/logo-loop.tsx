@@ -124,7 +124,8 @@ const useAnimationLoop = (
   seqHeight: number,
   isHovered: boolean,
   hoverSpeed: number | undefined,
-  isVertical: boolean
+  isVertical: boolean,
+  isPaused: boolean
 ) => {
   const rafRef = useRef<number | null>(null);
   const lastTimestampRef = useRef<number | null>(null);
@@ -143,6 +144,11 @@ const useAnimationLoop = (
         ? `translate3d(0, ${-offsetRef.current}px, 0)`
         : `translate3d(${-offsetRef.current}px, 0, 0)`;
       track.style.transform = transformValue;
+    }
+
+    if (isPaused) {
+      lastTimestampRef.current = null;
+      return;
     }
 
     const animate = (timestamp: number) => {
@@ -181,7 +187,7 @@ const useAnimationLoop = (
       }
       lastTimestampRef.current = null;
     };
-  }, [targetVelocity, seqWidth, seqHeight, isHovered, hoverSpeed, isVertical]);
+  }, [targetVelocity, seqWidth, seqHeight, isHovered, hoverSpeed, isVertical, isPaused]);
 };
 
 export const LogoLoop = React.memo<LogoLoopProps>(
@@ -210,6 +216,35 @@ export const LogoLoop = React.memo<LogoLoopProps>(
     const [seqHeight, setSeqHeight] = useState<number>(0);
     const [copyCount, setCopyCount] = useState<number>(ANIMATION_CONFIG.MIN_COPIES);
     const [isHovered, setIsHovered] = useState<boolean>(false);
+    const [isInViewport, setIsInViewport] = useState<boolean>(true);
+    const [isDocHidden, setIsDocHidden] = useState<boolean>(false);
+    const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(false);
+
+    useEffect(() => {
+      if (typeof window === 'undefined') return;
+      const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+      setPrefersReducedMotion(mq.matches);
+      const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+      mq.addEventListener('change', onChange);
+
+      const onVisibility = () => setIsDocHidden(document.hidden);
+      document.addEventListener('visibilitychange', onVisibility);
+
+      let observer: IntersectionObserver | null = null;
+      if (containerRef.current && typeof IntersectionObserver !== 'undefined') {
+        observer = new IntersectionObserver(
+          ([entry]) => setIsInViewport(entry.isIntersecting),
+          { rootMargin: '100px' }
+        );
+        observer.observe(containerRef.current);
+      }
+
+      return () => {
+        mq.removeEventListener('change', onChange);
+        document.removeEventListener('visibilitychange', onVisibility);
+        observer?.disconnect();
+      };
+    }, []);
 
     const effectiveHoverSpeed = useMemo(() => {
       if (hoverSpeed !== undefined) return hoverSpeed;
@@ -261,7 +296,16 @@ export const LogoLoop = React.memo<LogoLoopProps>(
 
     useImageLoader(seqRef, updateDimensions, [logos, gap, logoHeight, isVertical]);
 
-    useAnimationLoop(trackRef, targetVelocity, seqWidth, seqHeight, isHovered, effectiveHoverSpeed, isVertical);
+    useAnimationLoop(
+      trackRef,
+      targetVelocity,
+      seqWidth,
+      seqHeight,
+      isHovered,
+      effectiveHoverSpeed,
+      isVertical,
+      !isInViewport || isDocHidden || prefersReducedMotion
+    );
 
     const cssVariables = useMemo(
       () =>

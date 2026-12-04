@@ -18,9 +18,16 @@ export const Heading = () => {
   const activeWord = rotatingWords[wordIndex];
 
   useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+
     const timer = window.setInterval(() => {
       setWordIndex((current) => (current + 1) % rotatingWords.length);
-    }, 1000);
+    }, 2200);
 
     return () => window.clearInterval(timer);
   }, []);
@@ -31,10 +38,10 @@ export const Heading = () => {
         One workspace for teams, docs, projects, and AI
       </p>
 
-      <h1 className="max-w-[1080px] text-[46px] font-[850] leading-[1] tracking-normal text-[#050505] sm:text-[74px] lg:text-[94px]">
+      <h1 className="max-w-[1080px] text-[46px] font-[850] leading-[1.04] tracking-normal text-[#050505] sm:text-[74px] lg:text-[94px]">
         Where teams and AI agents{" "}
         <span
-          className={`inline-flex min-w-[210px] translate-y-1 items-center justify-center gap-3 rounded-full px-5 py-2 font-[650] text-[#050505] transition-colors duration-500 sm:min-w-[260px] sm:gap-4 sm:px-7 sm:py-3 ${activeWord.bg}`}
+          className={`inline-flex min-w-[175px] align-baseline items-center justify-center gap-3 rounded-full px-5 py-1.5 font-[650] text-[#050505] transition-colors duration-500 sm:min-w-[240px] sm:gap-4 sm:px-7 sm:py-2.5 ${activeWord.bg}`}
         >
           <span className={`h-6 w-6 rounded-full transition-colors duration-500 sm:h-8 sm:w-8 ${activeWord.dot}`} />
           {activeWord.label}
@@ -52,13 +59,15 @@ export const Heading = () => {
             Get Notion free
           </Button>
         </Link>
-        <Button
-          variant="secondary"
-          className="h-11 rounded-lg bg-[#eaf4ff] px-6 text-[16px] font-bold text-[#005fad] hover:bg-[#dceeff]"
-        >
-          Request a demo
-          <ArrowRight className="h-4 w-4" />
-        </Button>
+        <Link href="/request-demo">
+          <Button
+            variant="secondary"
+            className="h-11 rounded-lg bg-[#eaf4ff] px-6 text-[16px] font-bold text-[#005fad] hover:bg-[#dceeff]"
+          >
+            Request a demo
+            <ArrowRight className="h-4 w-4" />
+          </Button>
+        </Link>
       </div>
 
       <p className="mt-5 max-w-[450px] text-sm font-medium text-[#606060] sm:max-w-[600px]">

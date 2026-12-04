@@ -189,7 +189,7 @@ export default function LoginForm() {
             <SocialButton label="Google" onClick={() => handleProviderSignIn("google")}>
               <GoogleIcon />
             </SocialButton>
-            <SocialButton label="Apple" onClick={() => handleProviderSignIn("apple")}>
+            <SocialButton label="Apple" onClick={() => showUnavailableMessage("Apple")}>
               <AppleIcon />
             </SocialButton>
             <SocialButton label="Microsoft" onClick={() => showUnavailableMessage("Microsoft")}>
