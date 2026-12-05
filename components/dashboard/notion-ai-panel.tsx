@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   MoreHorizontal,
   ChevronDown,
@@ -420,6 +420,7 @@ export function NotionAiPanel({
 }: NotionAiPanelProps) {
   const { data: session, update } = useSession();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const messagesRef = useRef<ChatMessage[]>([]);
   const [writeAction, setWriteAction] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [isGenerating, setIsGenerating] = useState(false);
@@ -494,14 +495,27 @@ export function NotionAiPanel({
     });
 
   useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
     fetch(`/api/ai/chat?pageId=${encodeURIComponent(currentPageId || "workspace")}`)
       .then((response) => response.ok ? response.json() : { messages: [] })
       .then((data) => {
-        if (!cancelled) setMessages(Array.isArray(data.messages) ? data.messages : []);
+        if (!cancelled) {
+          const loaded = Array.isArray(data.messages) ? data.messages : [];
+          messagesRef.current = loaded;
+          setMessages(loaded);
+        }
       })
-      .catch(() => { if (!cancelled) setMessages([]); });
+      .catch(() => {
+        if (!cancelled) {
+          messagesRef.current = [];
+          setMessages([]);
+        }
+      });
     return () => { cancelled = true; };
   }, [isOpen, currentPageId]);
 
@@ -613,7 +627,10 @@ export function NotionAiPanel({
       text: textToSend,
     };
 
-    setMessages((prev) => [...prev, userMsg]);
+    const historySnapshot = messagesRef.current.map(({ role, text }) => ({ role, text }));
+    const withUser = [...messagesRef.current, userMsg];
+    messagesRef.current = withUser;
+    setMessages(withUser);
     setWriteAction(null);
     setInput("");
     setSelectedCommand(null);
@@ -664,7 +681,7 @@ export function NotionAiPanel({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             message: agentQuery,
-            history: messages.map(({ role, text }) => ({ role, text })),
+            history: historySnapshot,
           }),
         });
       } else {
@@ -681,7 +698,7 @@ export function NotionAiPanel({
             pageId: currentPageId,
             pageTitle: livePageTitle || currentPageTitle,
             pageContent: livePageContent,
-            history: messages.map(({ role, text }) => ({ role, text })),
+            history: historySnapshot,
           }),
         });
       }
@@ -708,12 +725,9 @@ export function NotionAiPanel({
         citations: data.citations || [],
         source: data.source,
       };
-      // Use functional updater to avoid stale closure over `messages`
-      let savedMessages: ChatMessage[] = [];
-      setMessages((prev) => {
-        savedMessages = [...prev, assistantMsg];
-        return savedMessages;
-      });
+      const savedMessages = [...messagesRef.current, assistantMsg];
+      messagesRef.current = savedMessages;
+      setMessages(savedMessages);
       await saveChat(savedMessages);
 
       // Notify workspace sidebar if agent created/modified something
@@ -738,20 +752,21 @@ export function NotionAiPanel({
       }
     } catch (e) {
       console.error("AI panel send error:", e);
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: (Date.now() + 1).toString(),
-          role: "assistant",
-          text: "Sorry, I ran into an error processing your query. Please try again.",
-        },
-      ]);
+      const errMsg: ChatMessage = {
+        id: (Date.now() + 1).toString(),
+        role: "assistant",
+        text: "Sorry, I ran into an error processing your query. Please try again.",
+      };
+      const next = [...messagesRef.current, errMsg];
+      messagesRef.current = next;
+      setMessages(next);
     } finally {
       setIsGenerating(false);
     }
   }
 
   function handleNewChat() {
+    messagesRef.current = [];
     setMessages([]);
     setWriteAction(null);
     setInput("");

@@ -631,10 +631,32 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
     return () => timeouts.forEach(clearTimeout);
   }, []);
 
-  const accentColor = isDeep ? "purple" : isThink ? "amber" : "cyan";
-  const dotColor = isDeep ? "bg-purple-400" : isThink ? "bg-amber-400" : "bg-cyan-400";
-  const glowColor = isDeep ? "rgba(168,85,247,0.15)" : isThink ? "rgba(245,158,11,0.15)" : "rgba(6,182,212,0.15)";
-  const borderGlow = isDeep ? "border-purple-500/20" : isThink ? "border-amber-500/20" : "border-cyan-500/20";
+  const accentStyle = isDeep
+    ? {
+        dotColor: "bg-purple-400",
+        glowColor: "rgba(168,85,247,0.15)",
+        borderGlow: "border-purple-500/20",
+        badge: "text-purple-400 border-purple-500/30 bg-purple-500/10",
+        icon: "bg-purple-500/20 border border-purple-500/40",
+        bar: "from-purple-500 to-purple-400",
+      }
+    : isThink
+      ? {
+          dotColor: "bg-amber-400",
+          glowColor: "rgba(245,158,11,0.15)",
+          borderGlow: "border-amber-500/20",
+          badge: "text-amber-400 border-amber-500/30 bg-amber-500/10",
+          icon: "bg-amber-500/20 border border-amber-500/40",
+          bar: "from-amber-500 to-amber-400",
+        }
+      : {
+          dotColor: "bg-cyan-400",
+          glowColor: "rgba(6,182,212,0.15)",
+          borderGlow: "border-cyan-500/20",
+          badge: "text-cyan-400 border-cyan-500/30 bg-cyan-500/10",
+          icon: "bg-cyan-500/20 border border-cyan-500/40",
+          bar: "from-cyan-500 to-cyan-400",
+        };
 
   return (
     <div className="flex gap-3.5 py-3 max-w-4xl mx-auto w-full">
@@ -649,15 +671,15 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
       <div className="flex-1 min-w-0">
         {/* Progress Card */}
         <div
-          className={`rounded-xl border ${borderGlow} bg-black/40 backdrop-blur-xl overflow-hidden`}
-          style={{ boxShadow: `0 0 30px ${glowColor}, inset 0 1px 0 rgba(255,255,255,0.06)` }}
+          className={`rounded-xl border ${accentStyle.borderGlow} bg-black/40 backdrop-blur-xl overflow-hidden`}
+          style={{ boxShadow: `0 0 30px ${accentStyle.glowColor}, inset 0 1px 0 rgba(255,255,255,0.06)` }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06]">
             <div className="flex items-center gap-2">
-              <div className={`h-2 w-2 rounded-full ${dotColor} animate-pulse`} />
+              <div className={`h-2 w-2 rounded-full ${accentStyle.dotColor} animate-pulse`} />
               <span className="text-xs font-semibold text-white tracking-wide">{personaName}</span>
-              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border text-${accentColor}-400 border-${accentColor}-500/30 bg-${accentColor}-500/10 uppercase tracking-wider font-bold`}>
+              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${accentStyle.badge} uppercase tracking-wider font-bold`}>
                 {isDeep ? "DEEP SEARCH" : isThink ? "REASONING" : "EXECUTING"}
               </span>
             </div>
@@ -692,8 +714,8 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
                         <CheckCircle2 className="h-3 w-3 text-emerald-400" />
                       </div>
                     ) : isActive ? (
-                      <div className={`h-[18px] w-[18px] rounded-full bg-${accentColor}-500/20 border border-${accentColor}-500/40 flex items-center justify-center`}>
-                        <div className={`h-2 w-2 rounded-full ${dotColor} animate-ping`} />
+                      <div className={`h-[18px] w-[18px] rounded-full ${accentStyle.icon} flex items-center justify-center`}>
+                        <div className={`h-2 w-2 rounded-full ${accentStyle.dotColor} animate-ping`} />
                       </div>
                     ) : (
                       <div className="h-[18px] w-[18px] rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center">
@@ -726,7 +748,7 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
           {/* Progress bar */}
           <div className="h-0.5 w-full bg-white/[0.04]">
             <div
-              className={`h-full bg-gradient-to-r from-${accentColor}-500 to-${accentColor}-400 transition-all duration-1000 ease-out`}
+              className={`h-full bg-gradient-to-r ${accentStyle.bar} transition-all duration-1000 ease-out`}
               style={{ width: `${Math.min(100, ((activeStep + 1) / PROGRESS_STEPS.length) * 100)}%` }}
             />
           </div>

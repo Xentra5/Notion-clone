@@ -36,7 +36,11 @@ function toChecklistItem(block: PageBlock): ChecklistItem {
     block.type === "table" ||
     block.type === "kanban" ||
     block.type === "web_bookmark" ||
-    block.type === "link_to_page"
+    block.type === "link_to_page" ||
+    block.type === "whiteboard" ||
+    block.type === "mermaid" ||
+    block.type === "math" ||
+    block.type === "iframe_embed"
   ) {
     type = block.type as ChecklistItem["type"];
   } else {
@@ -106,6 +110,7 @@ function toChecklistItem(block: PageBlock): ChecklistItem {
     fileName: (block.properties as { fileName?: string })?.fileName ?? "",
     fileSize: (block.properties as { fileSize?: string })?.fileSize ?? "",
     mermaidCode: (block.properties as { mermaidCode?: string })?.mermaidCode ?? "",
+    whiteboardData: (block.properties as { whiteboardData?: string })?.whiteboardData ?? "",
   };
 }
 

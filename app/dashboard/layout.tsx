@@ -109,8 +109,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     if (!pageId) return;
     setActivePage({ pageId });
     getPage(pageId)
-      .then((p) => setActivePage({ pageId, title: p.title, updatedAt: p.updatedAt }))
-      .catch(() => setActivePage({ title: "Page Not Found" }));
+      .then((p) =>
+        setActivePage({
+          pageId,
+          title: p.title,
+          updatedAt: p.updatedAt,
+          blocks: p.blocks ?? [],
+          isStarred: Boolean(p.isStarred),
+          permission: p.permission ?? "Private",
+          parentPageId: p.parentPageId ?? null,
+        })
+      )
+      .catch(() => setActivePage({ title: "Page Not Found", blocks: [] }));
   }, [pageId, setActivePage]);
 
   async function handleConfirmDelete() {

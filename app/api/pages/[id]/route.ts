@@ -27,6 +27,7 @@ function sanitizeBlockProperties(rawProps: Record<string, unknown>): Record<stri
   if (typeof rawProps.toggleChildren === "string") safe.toggleChildren = rawProps.toggleChildren.slice(0, 50_000);
   if (typeof rawProps.calloutIcon === "string") safe.calloutIcon = rawProps.calloutIcon.slice(0, 64);
   if (typeof rawProps.mermaidCode === "string") safe.mermaidCode = rawProps.mermaidCode.slice(0, 50_000);
+  if (typeof rawProps.whiteboardData === "string") safe.whiteboardData = rawProps.whiteboardData.slice(0, 500_000);
   if (Array.isArray(rawProps.tableData)) safe.tableData = rawProps.tableData.slice(0, 500);
   if (Array.isArray(rawProps.kanbanColumns)) safe.kanbanColumns = rawProps.kanbanColumns.slice(0, 50);
   return safe;

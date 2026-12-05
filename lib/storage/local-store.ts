@@ -347,17 +347,68 @@ class LocalStoreEngine {
         }
       });
 
+      // Replay oldest mutations first so offline creates precede subsequent updates/deletes
+      mutations.sort((a, b) => a.timestamp - b.timestamp);
+      const tempIdMap = new Map<string, string>();
+      const failedTempIds = new Set<string>();
+
       for (const mut of mutations) {
+        const targetPageId = tempIdMap.get(mut.pageId) ?? mut.pageId;
+        if (targetPageId !== mut.pageId) {
+          mut.pageId = targetPageId;
+          try {
+            const txFix = db.transaction(STORE_MUTATIONS, "readwrite");
+            txFix.objectStore(STORE_MUTATIONS).put(mut);
+          } catch {
+            // Non-fatal: continue with mapped targetPageId in memory
+          }
+        }
+
+        if (failedTempIds.has(targetPageId)) {
+          // Wait until the earlier offline create succeeds before replaying dependent updates/deletes
+          continue;
+        }
+
         try {
           let res: Response | null = null;
-          if (mut.type === "update" && mut.payload) {
-            res = await fetch(`/api/pages/${mut.pageId}`, {
+          if (mut.type === "create") {
+            res = await fetch("/api/pages", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(mut.payload || {}),
+            });
+            if (res.ok) {
+              const result = (await res.json().catch(() => null)) as { page?: Page } | null;
+              const createdPage = result?.page;
+              if (createdPage?._id) {
+                if (mut.pageId && mut.pageId !== createdPage._id) {
+                  tempIdMap.set(mut.pageId, createdPage._id);
+                  await this.remapTempPageId(db, mut.pageId, createdPage);
+                } else {
+                  await this.setPageLocal(createdPage);
+                }
+              }
+            }
+          } else if (mut.type === "update" && mut.payload) {
+            if (targetPageId.startsWith("temp-")) {
+              // Orphaned temp update without a pending create; skip server call cleanly
+              const txOrphan = db.transaction(STORE_MUTATIONS, "readwrite");
+              txOrphan.objectStore(STORE_MUTATIONS).delete(mut.id);
+              continue;
+            }
+            res = await fetch(`/api/pages/${targetPageId}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(mut.payload),
             });
           } else if (mut.type === "delete") {
-            res = await fetch(`/api/pages/${mut.pageId}`, { method: "DELETE" });
+            if (targetPageId.startsWith("temp-")) {
+              await this.removePageLocal(targetPageId);
+              const txOrphan = db.transaction(STORE_MUTATIONS, "readwrite");
+              txOrphan.objectStore(STORE_MUTATIONS).delete(mut.id);
+              continue;
+            }
+            res = await fetch(`/api/pages/${targetPageId}`, { method: "DELETE" });
           }
 
           if (res && !res.ok && res.status >= 500) {
@@ -368,6 +419,9 @@ class LocalStoreEngine {
           const txDone = db.transaction(STORE_MUTATIONS, "readwrite");
           txDone.objectStore(STORE_MUTATIONS).delete(mut.id);
         } catch (err) {
+          if (mut.type === "create") {
+            failedTempIds.add(mut.pageId);
+          }
           console.warn(`Retry mutation ${mut.id} failed (attempt ${mut.retryCount + 1}):`, err);
 
           // Increment and PERSIST retryCount so it survives page reloads
@@ -388,6 +442,40 @@ class LocalStoreEngine {
     } finally {
       this.isSyncing = false;
     }
+  }
+
+  private async remapTempPageId(db: IDBDatabase, tempId: string, createdPage: Page): Promise<void> {
+    this.memoryPages.delete(tempId);
+    this.memoryPages.set(createdPage._id, createdPage);
+
+    const existingList = (this.memoryMeta.get("pages_list") as Page[] | undefined) || null;
+    if (existingList) {
+      const updatedList = existingList.map((p) => (p._id === tempId ? createdPage : p));
+      this.memoryMeta.set("pages_list", updatedList);
+    }
+
+    try {
+      const tx = db.transaction([STORE_PAGES, STORE_META], "readwrite");
+      const pagesStore = tx.objectStore(STORE_PAGES);
+      pagesStore.delete(tempId);
+      pagesStore.put(createdPage);
+
+      const metaStore = tx.objectStore(STORE_META);
+      const req = metaStore.get("pages_list");
+      req.onsuccess = () => {
+        const result = req.result as { key: string; data: Page[]; timestamp: number } | undefined;
+        if (result && Array.isArray(result.data)) {
+          const nextData = result.data.map((p) => (p._id === tempId ? createdPage : p));
+          this.memoryMeta.set("pages_list", nextData);
+          metaStore.put({ key: "pages_list", data: nextData, timestamp: Date.now() });
+        }
+      };
+    } catch (err) {
+      console.warn("Failed to remap temp page ID in IndexedDB:", err);
+    }
+
+    this.broadcast({ type: "page_deleted", pageId: tempId });
+    this.broadcast({ type: "page_updated", pageId: createdPage._id, data: createdPage });
   }
 }
 

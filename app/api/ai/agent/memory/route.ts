@@ -51,7 +51,10 @@ export async function POST(request: NextRequest) {
       userId: session.user.email,
       content: safeContent,
       category: category || "general",
-      importance: typeof importance === "number" ? Math.min(Math.max(importance, 0), 10) : 1,
+      importance:
+        typeof importance === "number" && Number.isFinite(importance)
+          ? Math.min(Math.max(Math.round(importance), 1), 5)
+          : 1,
       source: source || "user",
     });
 

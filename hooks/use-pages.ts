@@ -51,6 +51,7 @@ export interface ChecklistItem {
   kanbanColumns?: KanbanColumn[];
   // Supercharged block properties
   mermaidCode?: string;  // Mermaid diagram source or LaTeX math
+  whiteboardData?: string; // JSON-serialized WhiteboardBlock DrawCmd[]
 }
 
 export interface KanbanColumn {
@@ -67,3 +68,26 @@ export interface KanbanCard {
 }
 
 export const DEFAULT_ITEMS: ChecklistItem[] = [];
+
+/** Convert an editor ChecklistItem into the persisted PageBlock API shape. */
+export function checklistItemToPageBlock(item: ChecklistItem) {
+  return {
+    id: item.id,
+    type: item.type === "todo" ? "to_do" : item.type === "bullet" ? "bulleted_list_item" : item.type,
+    properties: {
+      text: item.text,
+      checked: !!item.checked,
+      language: item.codeLanguage ?? "javascript",
+      subPageId: item.subPageId ?? "",
+      kanbanColumns: item.kanbanColumns ?? [],
+      url: item.url ?? "",
+      fileName: item.fileName ?? "",
+      fileSize: item.fileSize ?? "",
+      calloutIcon: item.calloutIcon ?? "💡",
+      toggleChildren: item.toggleChildren ?? "",
+      tableData: item.tableData ?? [],
+      mermaidCode: item.mermaidCode ?? "",
+      whiteboardData: item.whiteboardData ?? "",
+    },
+  };
+}

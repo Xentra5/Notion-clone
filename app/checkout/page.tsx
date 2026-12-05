@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -15,8 +15,10 @@ import {
 } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
+import { launchRazorpayCheckout } from "@/lib/billing/razorpay-client";
 
 function CheckoutContent() {
+  const router = useRouter();
   const { data: session, update } = useSession();
   const searchParams = useSearchParams();
 
@@ -29,14 +31,6 @@ function CheckoutContent() {
   const [region, setRegion] = useState<"us" | "in">("us");
   const [provider, setProvider] = useState<"stripe" | "razorpay">("stripe");
   const [paymentType, setPaymentType] = useState<"card" | "upi">("card");
-
-  // Form inputs
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardName, setCardName] = useState(session?.user?.name || "");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvc, setCardCvc] = useState("");
-  const [postalCode, setPostalCode] = useState("");
-  const [upiId, setUpiId] = useState("");
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -83,25 +77,6 @@ function CheckoutContent() {
           "90-day page version history",
         ];
 
-  function formatCardNumber(value: string) {
-    const v = value.replace(/\s+/g, "").replace(/[^0-9]/gi, "");
-    const matches = v.match(/\d{4,16}/g);
-    const match = (matches && matches[0]) || "";
-    const parts = [];
-    for (let i = 0, len = match.length; i < len; i += 4) {
-      parts.push(match.substring(i, i + 4));
-    }
-    return parts.length ? parts.join(" ") : value;
-  }
-
-  function formatExpiry(value: string) {
-    const v = value.replace(/\s+/g, "").replace(/[^0-9]/gi, "");
-    if (v.length >= 2) {
-      return `${v.substring(0, 2)}/${v.substring(2, 4)}`;
-    }
-    return v;
-  }
-
   async function handleStripeRedirect() {
     setIsProcessing(true);
     try {
@@ -132,10 +107,30 @@ function CheckoutContent() {
         body: JSON.stringify({ plan }),
       });
       const data = await res.json();
-      if (res.ok && data.orderId) {
-        toast.info("Razorpay order created (" + data.orderId + "). Complete payment via Razorpay Checkout to activate your plan.");
+      if (!res.ok || !data.orderId || !data.keyId) {
+        toast.error(data.error || "Unable to initialize Razorpay order.");
+        return;
+      }
+
+      const checkoutResult = await launchRazorpayCheckout({
+        orderId: data.orderId,
+        amount: data.amount,
+        currency: data.currency || "INR",
+        keyId: data.keyId,
+        planTitle,
+        userEmail: session?.user?.email,
+        userName: session?.user?.name,
+      });
+
+      if (checkoutResult.status === "verified") {
+        await update();
+        setIsSuccess(true);
+        toast.success(`Upgraded to ${planTitle}!`);
+        setTimeout(() => router.push("/dashboard"), 1500);
+      } else if (checkoutResult.status === "error") {
+        toast.error(checkoutResult.error || "Razorpay verification failed.");
       } else {
-        toast.error(data.error || "Unable to create Razorpay order.");
+        toast.info("Razorpay checkout closed before payment was completed.");
       }
     } catch {
       toast.error("Failed to initialize Razorpay payment.");
@@ -379,91 +374,28 @@ function CheckoutContent() {
               </div>
             )}
 
-            {/* Form Fields */}
-            {paymentType === "card" ? (
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-400">Cardholder Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={cardName}
-                    onChange={(e) => setCardName(e.target.value)}
-                    placeholder="Name as printed on card"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                  />
+            {/* Hosted Checkout Details (PCI-safe: no raw card fields stored client-side) */}
+            {provider === "stripe" ? (
+              <div className="p-4 rounded-xl bg-[#18181b] border border-[#27272a] space-y-2 text-xs text-zinc-300">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <Lock className="h-3.5 w-3.5 text-blue-400" />
+                  <span>Stripe Hosted Checkout</span>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-400">Card Number</label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      required
-                      maxLength={19}
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                      placeholder="4532 0000 0000 0000"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs tabular-nums text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
-                    <CreditCard className="absolute right-3.5 top-3 h-4 w-4 text-zinc-500" />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-400">Expiry Date</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={5}
-                      value={cardExpiry}
-                      onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
-                      placeholder="MM / YY"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs tabular-nums text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-medium text-zinc-400">CVC / Security Code</label>
-                    <input
-                      type="password"
-                      required
-                      maxLength={4}
-                      value={cardCvc}
-                      onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, ""))}
-                      placeholder="123"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs tabular-nums text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-400">Postal / Zip Code</label>
-                  <input
-                    type="text"
-                    required
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    placeholder={region === "in" ? "400001" : "10001"}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs tabular-nums text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                  />
-                </div>
+                <p className="text-zinc-400 leading-relaxed">
+                  You will be redirected to Stripe&apos;s encrypted checkout page to enter your card, Apple Pay, or Link payment details securely.
+                </p>
               </div>
             ) : (
-              <div className="space-y-4">
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-zinc-400">UPI Virtual Payment Address</label>
-                  <input
-                    type="text"
-                    required
-                    value={upiId}
-                    onChange={(e) => setUpiId(e.target.value)}
-                    placeholder="username@okhdfcbank"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#18181b] border border-[#27272a] text-xs text-white placeholder:text-zinc-600 outline-none focus:border-purple-500 transition"
-                  />
+              <div className="p-4 rounded-xl bg-[#18181b] border border-[#27272a] space-y-2 text-xs text-zinc-300">
+                <div className="flex items-center gap-2 font-semibold text-white">
+                  <ShieldCheck className="h-3.5 w-3.5 text-purple-400" />
+                  <span>
+                    {paymentType === "upi" ? "Razorpay UPI & QR Checkout" : "Razorpay Cards & NetBanking"}
+                  </span>
                 </div>
-                <p className="text-xs text-zinc-400 leading-normal">
-                  A payment authorization request will be sent to your UPI app (Google Pay, PhonePe, Paytm, BHIM).
+                <p className="text-zinc-400 leading-relaxed">
+                  Razorpay Checkout will open in a secure popup to authorize your{" "}
+                  {paymentType === "upi" ? "UPI / GPay / PhonePe" : "Card / NetBanking"} payment and verify your upgrade immediately.
                 </p>
               </div>
             )}
@@ -474,7 +406,13 @@ function CheckoutContent() {
               disabled={isProcessing}
               className="w-full py-3.5 rounded-xl bg-white hover:bg-zinc-200 text-black font-extrabold text-sm shadow-md flex items-center justify-center gap-2 transition disabled:opacity-50 active:scale-[0.99] cursor-pointer mt-4"
             >
-              <span>{isProcessing ? "Processing Payment..." : `Pay ${currencySymbol}${finalTotal.toLocaleString()} Now`}</span>
+              <span>
+                {isProcessing
+                  ? "Connecting to Gateway..."
+                  : provider === "stripe"
+                    ? `Continue to Stripe (${currencySymbol}${finalTotal.toLocaleString()})`
+                    : `Pay ${currencySymbol}${finalTotal.toLocaleString()} with Razorpay`}
+              </span>
               {!isProcessing && <ArrowRight className="h-4 w-4" />}
             </button>
 

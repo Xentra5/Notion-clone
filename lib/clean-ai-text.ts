@@ -58,13 +58,18 @@ export function cleanAiText(raw: unknown): string {
     while ((match = textRegex.exec(str)) !== null) {
       const val = match[1] !== undefined ? match[1] : match[2];
       if (val) {
-        const unescaped = val
-          .replace(/\\n/g, "\n")
-          .replace(/\\r/g, "\r")
-          .replace(/\\t/g, "\t")
-          .replace(/\\'/g, "'")
-          .replace(/\\"/g, '"')
-          .replace(/\\\\/g, "\\");
+        const unescapeMap: Record<string, string> = {
+          "\\": "\\",
+          n: "\n",
+          r: "\r",
+          t: "\t",
+          "'": "'",
+          '"': '"',
+        };
+        const unescaped = val.replace(
+          /\\(\\|n|r|t|'|")/g,
+          (_, ch: string) => unescapeMap[ch] ?? ch
+        );
         textMatches.push(unescaped);
       }
     }

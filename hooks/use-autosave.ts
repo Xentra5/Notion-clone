@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import { updatePage } from "@/lib/actions/pages";
-import type { ChecklistItem } from "./use-pages";
+import { checklistItemToPageBlock, type ChecklistItem } from "./use-pages";
 import { workspaceStore } from "@/store/workspace-store";
 
 interface UseAutosaveOptions {
@@ -45,22 +45,17 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
         }
 
         try {
+          const persistedBlocks = snap.blocks.map(checklistItemToPageBlock);
           await updatePage(pageId, {
             title: snap.title,
-            blocks: snap.blocks.map((item) => ({
-              id: item.id,
-              type: item.type === "todo" ? "to_do" : item.type === "bullet" ? "bulleted_list_item" : item.type,
-              properties: {
-                text: item.text, checked: !!item.checked, language: item.codeLanguage ?? "javascript",
-                subPageId: item.subPageId ?? "", kanbanColumns: item.kanbanColumns ?? [], url: item.url ?? "",
-                fileName: item.fileName ?? "", fileSize: item.fileSize ?? "",
-                calloutIcon: item.calloutIcon ?? "💡", toggleChildren: item.toggleChildren ?? "",
-                tableData: item.tableData ?? [], mermaidCode: item.mermaidCode ?? "",
-              },
-            })) as never,
+            blocks: persistedBlocks as never,
           });
-          // Notify the store so TopBar title and timestamp update without window events
-          workspaceStore.getState().setActivePage({ title: snap.title, updatedAt: new Date() });
+          // Notify the store so TopBar title, blocks, and timestamp stay in sync
+          workspaceStore.getState().setActivePage({
+            title: snap.title,
+            blocks: persistedBlocks as never,
+            updatedAt: new Date(),
+          });
           workspaceStore.getState().refreshPages();
         } catch (error) {
           if (!latestRef.current) latestRef.current = snap;

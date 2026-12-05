@@ -22,6 +22,7 @@ const BlockSchema = new Schema(
       calloutIcon: { type: String, default: "" },
       tableData: { type: Schema.Types.Mixed, default: [] },
       mermaidCode: { type: String, default: "" },
+      whiteboardData: { type: String, default: "" },
     },
     content: [{ type: String }],
     parent: { type: String, default: "workspace" },

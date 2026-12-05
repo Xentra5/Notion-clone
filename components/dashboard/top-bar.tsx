@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
 import Link from "next/link";
-import { updatePage, type PageBlock } from "@/lib/actions/pages";
+import { updatePage, getPages, type PageBlock } from "@/lib/actions/pages";
 import {
   Lock,
   ChevronDown,
@@ -72,11 +72,13 @@ export function TopBar({ pageId }: TopBarProps) {
   } = useWorkspaceStore();
   const activeTitle = activePage.title;
   const updatedAt = activePage.updatedAt;
-  const blocks: PageBlock[] = [];
-  const [isStarred, setIsStarred] = useState(false);
+  const blocks: PageBlock[] = activePage.blocks ?? [];
+  const [isStarred, setIsStarred] = useState(Boolean(activePage.isStarred));
   const [copied, setCopied] = useState(false);
   const [showMoreMenu, setShowMoreMenu] = useState(false);
-  const [permission, setPermission] = useState("Private");
+  const [permission, setPermission] = useState<"Private" | "Workspace" | "Public">(
+    activePage.permission ?? "Private"
+  );
   const [showPermissionDropdown, setShowPermissionDropdown] = useState(false);
   const [lastEdited, setLastEdited] = useState<string | Date | null>(updatedAt || null);
   const [isRenamingTitle, setIsRenamingTitle] = useState(false);
@@ -90,6 +92,44 @@ export function TopBar({ pageId }: TopBarProps) {
   const [showCommentsPanel, setShowCommentsPanel] = useState(false);
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; title: string }[]>([]);
+
+  useEffect(() => {
+    queueMicrotask(() => setIsStarred(Boolean(activePage.isStarred)));
+  }, [activePage.isStarred]);
+
+  useEffect(() => {
+    queueMicrotask(() => setPermission(activePage.permission ?? "Private"));
+  }, [activePage.permission]);
+
+  useEffect(() => {
+    if (!pageId) {
+      queueMicrotask(() => setBreadcrumbs([]));
+      return;
+    }
+    let cancelled = false;
+    getPages()
+      .then((allPages) => {
+        if (cancelled) return;
+        const byId = new Map(allPages.map((p) => [p._id, p]));
+        const chain: { id: string; title: string }[] = [];
+        const visited = new Set<string>([pageId]);
+        let curParentId = activePage.parentPageId ?? byId.get(pageId)?.parentPageId;
+        while (curParentId && !visited.has(curParentId)) {
+          visited.add(curParentId);
+          const parent = byId.get(curParentId);
+          if (!parent) break;
+          chain.unshift({ id: parent._id, title: parent.title || "Untitled" });
+          curParentId = parent.parentPageId;
+        }
+        setBreadcrumbs(chain);
+      })
+      .catch(() => {
+        if (!cancelled) setBreadcrumbs([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pageId, activePage.parentPageId]);
 
   useEffect(() => {
     queueMicrotask(() => setLastEdited(updatedAt || null));
@@ -235,6 +275,7 @@ export function TopBar({ pageId }: TopBarProps) {
                       if (pageId) {
                         try {
                           await updatePage(pageId, { permission: "Private" });
+                          setActivePage({ permission: "Private" });
                           refreshPages();
                           toast.success("Page set to Private");
                         } catch { toast.error("Failed to update permission"); }
@@ -252,6 +293,7 @@ export function TopBar({ pageId }: TopBarProps) {
                       if (pageId) {
                         try {
                           await updatePage(pageId, { permission: "Workspace" });
+                          setActivePage({ permission: "Workspace" });
                           refreshPages();
                           toast.success("Page shared with Workspace");
                         } catch { toast.error("Failed to update permission"); }
@@ -269,6 +311,7 @@ export function TopBar({ pageId }: TopBarProps) {
                       if (pageId) {
                         try {
                           await updatePage(pageId, { permission: "Public" });
+                          setActivePage({ permission: "Public" });
                           refreshPages();
                           toast.success("Page published to Public Web");
                         } catch { toast.error("Failed to update permission"); }
@@ -364,6 +407,7 @@ export function TopBar({ pageId }: TopBarProps) {
               setIsStarred(nextStarred);
               try {
                 await updatePage(pageId, { isStarred: nextStarred });
+                setActivePage({ isStarred: nextStarred });
                 refreshPages();
                 toast.success(nextStarred ? "Added to Starred" : "Removed from Starred");
               } catch {

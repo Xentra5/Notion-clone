@@ -44,6 +44,7 @@ export interface BlockProps {
   onUpdateFile?: (id: string, url: string, fileName: string, fileSize?: string) => void;
   onUpdateUrl?: (id: string, url: string) => void;
   onUpdateMermaidCode?: (id: string, code: string) => void;
+  onUpdateWhiteboardData?: (id: string, data: string) => void;
   onToggleCheck: (id: string) => void;
   onKeyDown: (e: React.KeyboardEvent, id: string) => void;
   onPaste?: (e: React.ClipboardEvent, id: string) => void;
@@ -78,6 +79,7 @@ export function areBlockPropsEqual(prev: BlockProps, next: BlockProps): boolean 
   if (p.tableData !== n.tableData) return false;
   if (p.kanbanColumns !== n.kanbanColumns) return false;
   if (p.mermaidCode !== n.mermaidCode) return false;
+  if (p.whiteboardData !== n.whiteboardData) return false;
 
   return true;
 }
@@ -100,6 +102,7 @@ export const BlockItem = memo(function BlockItem({
   onUpdateFile,
   onUpdateUrl,
   onUpdateMermaidCode,
+  onUpdateWhiteboardData,
   onToggleCheck,
   onKeyDown,
   onPaste,
@@ -599,7 +602,10 @@ export const BlockItem = memo(function BlockItem({
             fallbackTitle="Whiteboard Error"
             fallbackMessage="Could not render the whiteboard."
           >
-            <WhiteboardBlock />
+            <WhiteboardBlock
+              initialData={item.whiteboardData}
+              onUpdateData={(data) => onUpdateWhiteboardData?.(item.id, data)}
+            />
           </ErrorBoundary>
         )}
 

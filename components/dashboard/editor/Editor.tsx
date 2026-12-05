@@ -21,11 +21,11 @@ import { EditorHeader } from "./EditorHeader";
 import { PageIcon } from "../page-icon";
 import { useAutosave } from "@/hooks/use-autosave";
 import { useCollaboration } from "@/hooks/use-collaboration";
-import { useWorkspaceStore } from "@/store/workspace-store";
+import { useWorkspaceStore, workspaceStore } from "@/store/workspace-store";
 import { updatePage, deletePage, type Page } from "@/lib/actions/pages";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import type { ChecklistItem, BlockType, KanbanColumn } from "@/hooks/use-pages";
+import { checklistItemToPageBlock, type ChecklistItem, type BlockType, type KanbanColumn } from "@/hooks/use-pages";
 import { parseMarkdownToBlocks } from "@/lib/markdown-blocks";
 import { InlineAiSelectionMenu } from "./InlineAiSelectionMenu";
 import { InlineAiGenerator } from "./InlineAiGenerator";
@@ -117,6 +117,26 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     pageId,
     onStatusChange: setSaveStatus,
   });
+
+  // Always mark dirty whenever a user interaction mutates editor blocks
+  const commitItems = useCallback(
+    (updater: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
+      markDirty();
+      setItems(updater);
+    },
+    [markDirty]
+  );
+
+  // Keep TopBar export & diff blocks synchronized with live editor blocks
+  useEffect(() => {
+    if (!pageId) return;
+    const timer = setTimeout(() => {
+      workspaceStore.getState().setActivePage({
+        blocks: items.map(checklistItemToPageBlock) as never,
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [pageId, items]);
 
   useEffect(() => {
     if (initialIcon) setPageEmoji(initialIcon);
@@ -446,6 +466,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       const parsedBlocks = parseMarkdownToBlocks(text);
       if (parsedBlocks.length === 0) return;
 
+      markDirty();
       setItems((prev) => {
         const idx = prev.findIndex((b) => b.id === id);
         if (idx < 0) return [...prev, ...parsedBlocks];
@@ -470,57 +491,61 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         setTimeout(() => focusBlock(lastParsed.id, true), 50);
       }
     }
-  }, [immediatelySave, focusBlock]);
+  }, [immediatelySave, focusBlock, markDirty]);
 
   const updateLanguage = useCallback((id: string, codeLanguage: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, codeLanguage } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, codeLanguage } : b));
+  }, [commitItems]);
 
   const toggleCheck = useCallback((id: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, checked: !b.checked } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, checked: !b.checked } : b));
+  }, [commitItems]);
 
   const updateCalloutIcon = useCallback((id: string, calloutIcon: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, calloutIcon } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, calloutIcon } : b));
+  }, [commitItems]);
 
   const updateToggleChildren = useCallback((id: string, toggleChildren: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, toggleChildren } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, toggleChildren } : b));
+  }, [commitItems]);
 
   const updateTableData = useCallback((id: string, tableData: string[][]) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, tableData } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, tableData } : b));
+  }, [commitItems]);
 
   const updateKanbanColumns = useCallback((id: string, kanbanColumns: KanbanColumn[]) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, kanbanColumns } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, kanbanColumns } : b));
+  }, [commitItems]);
 
   const updateFile = useCallback((id: string, url: string, fileName: string, fileSize?: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, url, fileName, fileSize } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, url, fileName, fileSize } : b));
+  }, [commitItems]);
 
   const updateUrl = useCallback((id: string, url: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, url } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, url } : b));
+  }, [commitItems]);
 
   const updateMermaidCode = useCallback((id: string, mermaidCode: string) => {
-    setItems(prev => prev.map(b => b.id === id ? { ...b, mermaidCode } : b));
-  }, []);
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, mermaidCode } : b));
+  }, [commitItems]);
+
+  const updateWhiteboardData = useCallback((id: string, whiteboardData: string) => {
+    commitItems(prev => prev.map(b => b.id === id ? { ...b, whiteboardData } : b));
+  }, [commitItems]);
 
   const handleAddAfter = useCallback((id: string) => {
     const newBlock = makeBlock("paragraph");
-    setItems((p) => {
+    commitItems((p) => {
       const idx = p.findIndex((b) => b.id === id);
       const next = [...p];
       next.splice(idx + 1, 0, newBlock);
       return next;
     });
     setTimeout(() => focusBlock(newBlock.id), 0);
-  }, [focusBlock]);
+  }, [focusBlock, commitItems]);
 
   const handleDeleteBlock = useCallback((id: string) => {
-    setItems((p) => {
+    commitItems((p) => {
       if (p.length > 1) {
         const idx = p.findIndex((b) => b.id === id);
         const prev = p[idx - 1] ?? p[idx + 1];
@@ -530,7 +555,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         return [makeBlock("paragraph")];
       }
     });
-  }, [focusBlock]);
+  }, [focusBlock, commitItems]);
 
   const handleDeleteSubPage = useCallback(async (subPageId: string) => {
     try {
@@ -581,7 +606,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     setSlash({ blockId: "", query: "", open: false });
 
     if (targetItem?.action === "ai_summary") {
-      setItems((prev) => prev.map((b) => (b.id === bid ? { ...b, text: "" } : b)));
+      commitItems((prev) => prev.map((b) => (b.id === bid ? { ...b, text: "" } : b)));
       window.dispatchEvent(new CustomEvent("open-ai-summary"));
       window.dispatchEvent(
         new CustomEvent("trigger-ai-command", { detail: { prompt: "/summary" } })
@@ -590,12 +615,12 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     }
 
     if (targetItem?.action === "ai_generate") {
-      setItems((prev) => prev.map((b) => (b.id === bid ? { ...b, text: "" } : b)));
+      commitItems((prev) => prev.map((b) => (b.id === bid ? { ...b, text: "" } : b)));
       setActiveAiGeneratorBlockId(bid);
       return;
     }
 
-    setItems(prev => {
+    commitItems(prev => {
       const idx = prev.findIndex(b => b.id === bid);
       if (idx < 0) return prev;
       const next = [...prev];
@@ -616,22 +641,34 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     } else {
       setTimeout(() => focusBlock(bid, true), 0);
     }
-  }, [slash.blockId, focusBlock, onSelectSubPage]);
+  }, [slash.blockId, focusBlock, onSelectSubPage, commitItems]);
 
-  // ── Keyboard handler ──────────────────────────────────────────────────────
+  const slashRef = useRef(slash);
+  const slashFilteredRef = useRef(slashFiltered);
+  const slashIdxRef = useRef(slashIdx);
+  useEffect(() => {
+    slashRef.current = slash;
+    slashFilteredRef.current = slashFiltered;
+    slashIdxRef.current = slashIdx;
+  }, [slash, slashFiltered, slashIdx]);
+
+  // ── Keyboard handler (uses refs so memoized BlockItem callbacks never go stale) ──
   const handleKeyDown = useCallback((e: React.KeyboardEvent, id: string) => {
     const el = blockRefs.current.get(id);
     const text = el?.innerText ?? "";
-    const itemsSnap = items; // closure
+    const itemsSnap = itemsRef.current;
     const idx = itemsSnap.findIndex(b => b.id === id);
+    const curSlash = slashRef.current;
+    const curSlashFiltered = slashFilteredRef.current;
+    const curSlashIdx = slashIdxRef.current;
 
     // Slash menu controls
-    if (slash.open && slash.blockId === id) {
-      if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx(i => Math.min(i + 1, slashFiltered.length - 1)); return; }
+    if (curSlash.open && curSlash.blockId === id) {
+      if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx(i => Math.min(i + 1, curSlashFiltered.length - 1)); return; }
       if (e.key === "ArrowUp") { e.preventDefault(); setSlashIdx(i => Math.max(i - 1, 0)); return; }
       if (e.key === "Enter") {
         e.preventDefault();
-        const selected = slashFiltered[slashIdx] || slashFiltered[0];
+        const selected = curSlashFiltered[curSlashIdx] || curSlashFiltered[0];
         if (selected) applySlash(selected);
         return;
       }
@@ -650,7 +687,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     }
 
     // Update slash query while typing
-    if (slash.open && slash.blockId === id) {
+    if (curSlash.open && curSlash.blockId === id) {
       setTimeout(() => {
         const t = el?.innerText ?? "";
         if (t.startsWith("/")) {
@@ -673,7 +710,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       if (curType === "page" || curType === "link_to_page") {
         e.preventDefault();
         const nb = makeBlock("paragraph", "");
-        setItems((prev) => {
+        commitItems((prev) => {
           const next = [...prev];
           next.splice(idx + 1, 0, nb);
           return next;
@@ -702,14 +739,14 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
 
       // Empty bullet/numbered/todo → convert to paragraph (like Notion)
       if ((curType === "bullet" || curType === "numbered" || curType === "todo") && text.trim() === "") {
-        setItems(prev => prev.map(b => b.id === id ? { ...b, type: "paragraph", text: "" } : b));
+        commitItems(prev => prev.map(b => b.id === id ? { ...b, type: "paragraph", text: "" } : b));
         setTimeout(() => focusBlock(id), 0);
         return;
       }
 
       const newType: BlockType = curType === "bullet" || curType === "numbered" || curType === "todo" ? curType : "paragraph";
       const nb = makeBlock(newType, after);
-      setItems(prev => {
+      commitItems(prev => {
         const next = [...prev];
         next[idx] = { ...next[idx], text: before };
         next.splice(idx + 1, 0, nb);
@@ -759,7 +796,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
           );
 
           if (selectedIds.size > 0) {
-            setItems((prev) => {
+            commitItems((prev) => {
               const remaining = prev.filter((b) => !selectedIds.has(b.id));
               if (remaining.length === 0) {
                 const fresh = makeBlock("paragraph", "");
@@ -775,9 +812,6 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         }
       }
 
-      // Backspace at the beginning merges with the previous block; Delete at
-      // the end merges with the next block. This makes long notes feel like
-      // one continuous document instead of a collection of isolated inputs.
       const range = sel?.rangeCount ? sel.getRangeAt(0) : null;
       const atStart = !!(range && el && range.collapsed && (() => {
         const start = range.cloneRange();
@@ -795,7 +829,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       if (e.key === "Backspace" && atStart && idx > 0) {
         e.preventDefault();
         const previous = itemsSnap[idx - 1];
-        setItems((prev) => prev.filter((b) => b.id !== id).map((b) =>
+        commitItems((prev) => prev.filter((b) => b.id !== id).map((b) =>
           b.id === previous.id ? { ...b, text: b.text + text } : b
         ));
         setTimeout(() => focusBlock(previous.id, true), 0);
@@ -804,7 +838,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       if (e.key === "Delete" && atEnd && idx < itemsSnap.length - 1) {
         e.preventDefault();
         const next = itemsSnap[idx + 1];
-        setItems((prev) => prev.filter((b) => b.id !== next.id).map((b) =>
+        commitItems((prev) => prev.filter((b) => b.id !== next.id).map((b) =>
           b.id === id ? { ...b, text: text + next.text } : b
         ));
         setTimeout(() => focusBlock(id), 0);
@@ -815,7 +849,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       if (text === "" && itemsSnap.length > 1) {
         e.preventDefault();
         const prev = itemsSnap[idx - 1] ?? itemsSnap[idx + 1];
-        setItems((p) => p.filter((b) => b.id !== id));
+        commitItems((p) => p.filter((b) => b.id !== id));
         if (prev) setTimeout(() => focusBlock(prev.id, true), 0);
         return;
       }
@@ -830,7 +864,6 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         const textLen = (el.innerText || "").length;
         const selectedLen = sel.toString().length;
 
-        // If current block text is already selected (or empty), select entire page container
         if (textLen === 0 || selectedLen >= textLen) {
           e.preventDefault();
           const range = document.createRange();
@@ -858,7 +891,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         focusBlock(itemsSnap[idx + 1].id);
       }
     }
-  }, [items, slash, slashFiltered, slashIdx, applySlash, focusBlock]);
+  }, [applySlash, focusBlock, commitItems]);
 
   const focusedBlock = useMemo(() => items.find((b) => b.id === focusedId), [items, focusedId]);
   const precedingText = useMemo(() => {
@@ -918,7 +951,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
   const handleInsertBelow = useCallback((newText: string) => {
     const parsed = parseMarkdownToBlocks(newText);
     const blocksToInsert = parsed.length > 0 ? parsed : [makeBlock("paragraph", newText)];
-    setItems((prev) => {
+    commitItems((prev) => {
       const idx = focusedId ? prev.findIndex((b) => b.id === focusedId) : prev.length - 1;
       const next = [...prev];
       if (idx >= 0) {
@@ -930,14 +963,14 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     });
     setSelectionRect(null);
     setSelectedText("");
-  }, [focusedId]);
+  }, [focusedId, commitItems]);
 
   const handleTriggerInlineAi = useCallback((blockId: string) => {
     setActiveAiGeneratorBlockId(blockId);
   }, []);
 
   const handleApplyAiGeneratedBlocks = useCallback((targetBlockId: string, newBlocks: ChecklistItem[]) => {
-    setItems((prev) => {
+    commitItems((prev) => {
       const idx = prev.findIndex((b) => b.id === targetBlockId);
       if (idx < 0) return [...prev, ...newBlocks];
       const next = [...prev];
@@ -948,7 +981,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     if (newBlocks.length > 0) {
       setTimeout(() => focusBlock(newBlocks[0].id, true), 50);
     }
-  }, [focusBlock]);
+  }, [focusBlock, commitItems]);
 
   if (isAiMeetingNote || activeTitle === "AI Meeting Note") {
     return (
@@ -983,7 +1016,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         // If last block has text, add a new empty block below it
         if (last.text && last.type !== "divider") {
           const newBlock = makeBlock("paragraph");
-          setItems(prev => [...prev, newBlock]);
+          commitItems(prev => [...prev, newBlock]);
           setTimeout(() => focusBlock(newBlock.id), 0);
         } else {
           // Just focus the last empty block
@@ -1040,7 +1073,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
           onAddCover={() => setShowCoverPicker(true)}
           onAddSubPage={() => {
             const newBlock = makeBlock("page", "Untitled");
-            setItems((prev) => [...prev, newBlock]);
+            commitItems((prev) => [...prev, newBlock]);
             setTimeout(() => onSelectSubPage(newBlock.id, undefined, "Untitled"), 50);
           }}
           onTitleChange={handleTitleChange}
@@ -1082,6 +1115,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                   onUpdateFile={updateFile}
                   onUpdateUrl={updateUrl}
                   onUpdateMermaidCode={updateMermaidCode}
+                  onUpdateWhiteboardData={updateWhiteboardData}
                   onToggleCheck={toggleCheck}
                   onKeyDown={handleKeyDown}
                   onPaste={handlePaste}
@@ -1142,7 +1176,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                     type="button"
                     onClick={() => {
                       const newBlock = makeBlock("page", "Untitled");
-                      setItems((prev) => [...prev, newBlock]);
+                      commitItems((prev) => [...prev, newBlock]);
                       setTimeout(() => onSelectSubPage(newBlock.id, undefined, "Untitled"), 50);
                     }}
                     className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
@@ -1205,7 +1239,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
               const last = items[items.length - 1];
               if (!last || last.text !== "" || last.type !== "paragraph") {
                 const newBlock = makeBlock("paragraph");
-                setItems((prev) => [...prev, newBlock]);
+                commitItems((prev) => [...prev, newBlock]);
                 setTimeout(() => focusBlock(newBlock.id), 0);
               } else {
                 focusBlock(last.id, true);

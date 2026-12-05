@@ -24,6 +24,7 @@ export interface PageBlock {
     calloutIcon?: string;
     tableData?: string[][];
     mermaidCode?: string;
+    whiteboardData?: string;
   };
   content?: string[];
   parent?: string;
@@ -201,7 +202,34 @@ async function revalidatePage(id: string): Promise<Page> {
   return promise;
 }
 
-// POST /api/pages — create a new page and return it
+type PageMutationPayload = Partial<
+  Pick<Page, "title" | "blocks" | "category" | "icon" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">
+> & {
+  parentPageId?: string;
+  isAiMeetingNote?: boolean;
+};
+
+function buildOptimisticPage(id: string, data?: PageMutationPayload): Page {
+  const now = new Date().toISOString();
+  return {
+    _id: id,
+    userId: "",
+    title: data?.title || "Untitled",
+    category: data?.category || "Private",
+    blocks: (data?.blocks as never) || [],
+    icon: data?.icon || "📄",
+    coverImage: data?.coverImage || "",
+    isAiMeetingNote: data?.isAiMeetingNote ?? false,
+    isStarred: data?.isStarred ?? false,
+    permission: data?.permission ?? "Private",
+    parentPageId: data?.parentPageId,
+    workspaceMeta: data?.workspaceMeta,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+// POST /api/pages — create a new page and return it (with offline queue fallback)
 export async function createPage(data?: {
   title?: string;
   icon?: string;
@@ -214,25 +242,57 @@ export async function createPage(data?: {
   workspaceMeta?: WorkspaceMeta;
   blocks?: PageBlock[];
 }): Promise<Page> {
-  const res = await fetch("/api/pages", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data || {}),
-  });
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({} as { detail?: string; error?: string }));
-    const reason = errorData.detail || errorData.error || `HTTP ${res.status}`;
-    throw new Error(`Failed to create page: ${reason}`);
+  try {
+    const res = await fetch("/api/pages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data || {}),
+    });
+    if (!res.ok) {
+      const errorData = await res.json().catch(() => ({} as { detail?: string; error?: string }));
+      const reason = errorData.detail || errorData.error || `HTTP ${res.status}`;
+      const error = new Error(`Failed to create page: ${reason}`);
+      // Do not offline-queue permanent 4xx validation/quota errors
+      if (res.status < 500) {
+        (error as Error & { nonRetryable?: boolean }).nonRetryable = true;
+      }
+      throw error;
+    }
+    const result = await res.json();
+    const page = result.page as Page;
+
+    // Persist locally across memory and IndexedDB
+    pageDocCache.set(page._id, { data: page, timestamp: Date.now() });
+    void localStore.setPageLocal(page);
+    cachedPagesList = null;
+
+    return page;
+  } catch (err) {
+    if ((err as { nonRetryable?: boolean })?.nonRetryable) {
+      throw err;
+    }
+    console.warn("Network create failed, creating optimistic local page:", err);
+    const tempId =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? `temp-${crypto.randomUUID()}`
+        : `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const optimisticPage = buildOptimisticPage(tempId, data);
+
+    pageDocCache.set(tempId, { data: optimisticPage, timestamp: Date.now() });
+    void localStore.setPageLocal(optimisticPage);
+    if (cachedPagesList) {
+      const nextList = [optimisticPage, ...cachedPagesList.data];
+      cachedPagesList = { data: nextList, timestamp: Date.now() };
+      void localStore.setPagesListLocal(nextList);
+    }
+    void localStore.enqueueMutation({
+      type: "create",
+      pageId: tempId,
+      payload: data || {},
+    });
+
+    return optimisticPage;
   }
-  const result = await res.json();
-  const page = result.page as Page;
-
-  // Persist locally across memory and IndexedDB
-  pageDocCache.set(page._id, { data: page, timestamp: Date.now() });
-  void localStore.setPageLocal(page);
-  cachedPagesList = null;
-
-  return page;
 }
 
 // PATCH /api/pages/[id] — optimistic local update + write-through network sync
@@ -250,19 +310,7 @@ export async function updatePage(
         ...data,
         updatedAt: new Date().toISOString(),
       }
-    : {
-        _id: id,
-        userId: "",
-        title: data.title || "Untitled",
-        category: "Private",
-        blocks: (data.blocks as never) || [],
-        icon: "📄",
-        coverImage: "",
-        isAiMeetingNote: false,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        ...data,
-      };
+    : buildOptimisticPage(id, data);
   pageDocCache.set(id, { data: optimisticPage, timestamp: Date.now() });
   void localStore.setPageLocal(optimisticPage);
 

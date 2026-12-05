@@ -112,6 +112,71 @@ function buildInviteHtml(params: InviteEmailParams): string {
 </html>`;
 }
 
+interface SmtpConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+}
+
+/**
+ * Resolve SMTP settings from `MAIL_SERVER` URL (e.g. `smtp://user:pass@host:587`)
+ * or fallback `EMAIL_HOST` / `EMAIL_PORT` / `EMAIL_USER` / `EMAIL_PASS` env vars.
+ */
+export function resolveSmtpConfig(env: NodeJS.ProcessEnv = process.env): SmtpConfig | null {
+  if (env.MAIL_SERVER) {
+    try {
+      const parsed = new URL(env.MAIL_SERVER);
+      const isSmtps = parsed.protocol === "smtps:";
+      const port = parsed.port ? parseInt(parsed.port, 10) : isSmtps ? 465 : 587;
+      if (parsed.hostname && Number.isFinite(port)) {
+        return {
+          host: parsed.hostname,
+          port,
+          secure: isSmtps || port === 465,
+          user: decodeURIComponent(parsed.username),
+          pass: decodeURIComponent(parsed.password),
+        };
+      }
+    } catch {
+      // Fall back to discrete EMAIL_* env vars below if MAIL_SERVER is malformed.
+    }
+  }
+
+  if (env.EMAIL_HOST && env.EMAIL_USER && env.EMAIL_PASS) {
+    const port = parseInt(env.EMAIL_PORT ?? "587", 10);
+    return {
+      host: env.EMAIL_HOST,
+      port: Number.isFinite(port) ? port : 587,
+      secure: port === 465,
+      user: env.EMAIL_USER,
+      pass: env.EMAIL_PASS,
+    };
+  }
+
+  return null;
+}
+
+let cachedTransporter: nodemailer.Transporter | null = null;
+let cachedTransporterKey = "";
+
+function getPooledTransporter(smtp: SmtpConfig): nodemailer.Transporter {
+  const key = `${smtp.host}:${smtp.port}:${smtp.secure}:${smtp.user}`;
+  if (!cachedTransporter || cachedTransporterKey !== key) {
+    cachedTransporter = nodemailer.createTransport({
+      pool: true,
+      maxConnections: 5,
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: smtp.user || smtp.pass ? { user: smtp.user, pass: smtp.pass } : undefined,
+    });
+    cachedTransporterKey = key;
+  }
+  return cachedTransporter;
+}
+
 export async function sendInviteEmail(params: InviteEmailParams): Promise<void> {
   const to = stripHeaderNewlines(params.to);
   const inviterName = stripHeaderNewlines(params.inviterName);
@@ -123,10 +188,9 @@ export async function sendInviteEmail(params: InviteEmailParams): Promise<void> 
 
   // ── Dev / test shortcut ────────────────────────────────────────────────────
   const isDev = process.env.NODE_ENV !== "production";
-  const hasSmtp =
-    process.env.EMAIL_HOST && process.env.EMAIL_USER && process.env.EMAIL_PASS;
+  const smtp = resolveSmtpConfig();
 
-  if (isDev && !hasSmtp) {
+  if (isDev && !smtp) {
     console.log("\n📧 [DEV] Invite email would have been sent:");
     console.log(`   To:       ${to}`);
     console.log(`   From:     ${inviterName}`);
@@ -136,19 +200,15 @@ export async function sendInviteEmail(params: InviteEmailParams): Promise<void> 
     return;
   }
 
+  if (!smtp) {
+    throw new Error("SMTP configuration is missing (set MAIL_SERVER or EMAIL_HOST/EMAIL_USER/EMAIL_PASS)");
+  }
+
   // ── Production SMTP ────────────────────────────────────────────────────────
-  const transport = nodemailer.createTransport({
-    host: process.env.EMAIL_HOST!,
-    port: parseInt(process.env.EMAIL_PORT ?? "587", 10),
-    secure: process.env.EMAIL_PORT === "465",
-    auth: {
-      user: process.env.EMAIL_USER!,
-      pass: process.env.EMAIL_PASS!,
-    },
-  });
+  const transport = getPooledTransporter(smtp);
 
   await transport.sendMail({
-    from: process.env.EMAIL_FROM ?? `"Notion Clone" <${process.env.EMAIL_USER}>`,
+    from: process.env.EMAIL_FROM ?? `"Notion Clone" <${smtp.user || "no-reply@example.com"}>`,
     to,
     subject: `${inviterName} invited you to "${pageTitle}"`,
     html: buildInviteHtml({ ...params, to, inviterName, pageTitle, inviteUrl }),

@@ -69,7 +69,22 @@ const COLORS = [
 
 const WIDTHS = [1, 2, 4, 8, 16];
 
-export function WhiteboardBlock() {
+interface WhiteboardBlockProps {
+  initialData?: string;
+  onUpdateData?: (data: string) => void;
+}
+
+function parseDrawCommands(raw?: string): DrawCmd[] {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as DrawCmd[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function WhiteboardBlock({ initialData, onUpdateData }: WhiteboardBlockProps = {}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>("pen");
@@ -79,14 +94,22 @@ export function WhiteboardBlock() {
   const [scale, setScale] = useState(1);
   const [offset, setOffset] = useState<Point>({ x: 0, y: 0 });
 
-  const cmdsRef = useRef<DrawCmd[]>([]);
+  const initialCmds = parseDrawCommands(initialData);
+  const cmdsRef = useRef<DrawCmd[]>(initialCmds);
   const redoRef = useRef<DrawCmd[]>([]);
   const isDrawingRef = useRef(false);
   const startPtRef = useRef<Point>({ x: 0, y: 0 });
   const currentStrokeRef = useRef<Point[]>([]);
   const panStartRef = useRef<Point>({ x: 0, y: 0 });
   const offsetStartRef = useRef<Point>({ x: 0, y: 0 });
-  const [cmdCount, setCmdCount] = useState(0);
+  const [cmdCount, setCmdCount] = useState(initialCmds.length);
+  const lastEmittedRef = useRef<string>(initialData || "");
+
+  const persistCommands = useCallback(() => {
+    const serialized = JSON.stringify(cmdsRef.current);
+    lastEmittedRef.current = serialized;
+    onUpdateData?.(serialized);
+  }, [onUpdateData]);
 
   // Detect dark mode
   useEffect(() => {
@@ -211,6 +234,18 @@ export function WhiteboardBlock() {
 
   useEffect(() => { redraw(); }, [redraw]);
 
+  // Sync external initialData updates (e.g. page navigation or version rollback)
+  useEffect(() => {
+    if (initialData !== undefined && initialData !== lastEmittedRef.current) {
+      const parsed = parseDrawCommands(initialData);
+      cmdsRef.current = parsed;
+      redoRef.current = [];
+      lastEmittedRef.current = initialData;
+      setCmdCount(parsed.length);
+      redraw();
+    }
+  }, [initialData, redraw]);
+
   // Draw preview on overlay canvas
   const drawPreview = useCallback((from: Point, to: Point) => {
     const ov = overlayRef.current;
@@ -271,6 +306,7 @@ export function WhiteboardBlock() {
         redoRef.current = [];
         setCmdCount(cmdsRef.current.length);
         redraw();
+        persistCommands();
       }
       isDrawingRef.current = false;
       return;
@@ -279,7 +315,7 @@ export function WhiteboardBlock() {
     if (tool === "pen" || tool === "eraser") {
       currentStrokeRef.current = [pt];
     }
-  }, [tool, color, offset, toCanvas, redraw]);
+  }, [tool, color, offset, toCanvas, redraw, persistCommands]);
 
   const onMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!isDrawingRef.current) return;
@@ -342,6 +378,7 @@ export function WhiteboardBlock() {
         redoRef.current = [];
         setCmdCount(cmdsRef.current.length);
         redraw();
+        persistCommands();
       }
       currentStrokeRef.current = [];
     } else if (["rect", "circle", "line", "arrow"].includes(tool)) {
@@ -353,9 +390,10 @@ export function WhiteboardBlock() {
         redoRef.current = [];
         setCmdCount(cmdsRef.current.length);
         redraw();
+        persistCommands();
       }
     }
-  }, [tool, color, lineWidth, toCanvas, redraw]);
+  }, [tool, color, lineWidth, toCanvas, redraw, persistCommands]);
 
   const handleUndo = () => {
     if (!cmdsRef.current.length) return;
@@ -363,6 +401,7 @@ export function WhiteboardBlock() {
     redoRef.current.push(last);
     redraw();
     setCmdCount(cmdsRef.current.length);
+    persistCommands();
   };
 
   const handleRedo = () => {
@@ -371,6 +410,7 @@ export function WhiteboardBlock() {
     cmdsRef.current.push(next);
     redraw();
     setCmdCount(cmdsRef.current.length);
+    persistCommands();
   };
 
   const handleClear = () => {
@@ -379,6 +419,7 @@ export function WhiteboardBlock() {
     redoRef.current = [];
     redraw();
     setCmdCount(0);
+    persistCommands();
   };
 
   const handleDownload = () => {

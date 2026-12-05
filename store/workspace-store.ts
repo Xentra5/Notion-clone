@@ -14,6 +14,7 @@
  */
 
 import { create } from "zustand";
+import type { PageBlock } from "@/lib/actions/pages";
 
 // --- Types --------------------------------------------------------------------
 
@@ -41,6 +42,10 @@ interface ActivePageInfo {
   title: string;
   updatedAt?: Date | string;
   pageId?: string;
+  blocks?: PageBlock[];
+  isStarred?: boolean;
+  permission?: "Private" | "Workspace" | "Public";
+  parentPageId?: string | null;
 }
 
 interface WorkspaceState {

@@ -5,6 +5,7 @@ import { X, Check, Sparkles } from "lucide-react";
 import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 interface PricingModalProps {
   isOpen: boolean;
@@ -12,15 +13,14 @@ interface PricingModalProps {
   onUpgradeSuccess?: () => void;
 }
 
-export function PricingModal({ isOpen, onClose, onUpgradeSuccess }: PricingModalProps) {
-  const { data: session, update } = useSession();
+export function PricingModal({ isOpen, onClose }: PricingModalProps) {
+  const { data: session } = useSession();
   const router = useRouter();
   const [isAnnual, setIsAnnual] = useState(true);
-  const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
 
-  const handlePurchase = async (plan: string) => {
+  const handlePurchase = (plan: string) => {
     if (plan === "enterprise") {
       onClose();
       router.push("/request-demo");
@@ -32,25 +32,8 @@ export function PricingModal({ isOpen, onClose, onUpgradeSuccess }: PricingModal
       router.push(`/checkout?plan=${plan}&billing=${billingParam}`);
       return;
     }
-    setLoading(true);
-    try {
-      const response = await fetch("/api/user/plan", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "upgrade", plan }),
-      });
-      if (response.ok) {
-        await update();
-        if (onUpgradeSuccess) onUpgradeSuccess();
-        onClose();
-      } else {
-        console.error("Upgrade failed");
-      }
-    } catch (error) {
-      console.error("Error upgrading:", error);
-    } finally {
-      setLoading(false);
-    }
+    toast.info("Manage or cancel your paid subscription from Workspace Settings → Billing.");
+    onClose();
   };
 
   const currentPlan = session?.user?.plan || "free";
@@ -140,7 +123,7 @@ export function PricingModal({ isOpen, onClose, onUpgradeSuccess }: PricingModal
               onClick={() => handlePurchase("free")}
               className="w-full py-2 rounded-lg border border-[#27272a] font-semibold text-xs text-center bg-[#121215] hover:bg-[#27272a] text-zinc-300 disabled:opacity-40 transition cursor-pointer"
             >
-              {currentPlan === "free" ? "Current Plan" : "Downgrade"}
+              {currentPlan === "free" ? "Current Plan" : "Manage Billing"}
             </button>
           </div>
 
@@ -199,10 +182,10 @@ export function PricingModal({ isOpen, onClose, onUpgradeSuccess }: PricingModal
 
             <button
               onClick={() => handlePurchase("pro")}
-              disabled={loading || currentPlan === "pro"}
+              disabled={currentPlan === "pro"}
               className="w-full py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs text-center shadow-sm transition disabled:opacity-50 cursor-pointer"
             >
-              {currentPlan === "pro" ? "Current Plan" : loading ? "Loading..." : "Upgrade to Plus"}
+              {currentPlan === "pro" ? "Current Plan" : "Upgrade to Plus"}
             </button>
           </div>
 
@@ -257,10 +240,10 @@ export function PricingModal({ isOpen, onClose, onUpgradeSuccess }: PricingModal
 
             <button
               onClick={() => handlePurchase("ultimate")}
-              disabled={loading || currentPlan === "ultimate"}
+              disabled={currentPlan === "ultimate"}
               className="w-full py-2 rounded-lg bg-white hover:bg-zinc-200 text-black font-semibold text-xs text-center shadow-xs transition disabled:opacity-50 cursor-pointer"
             >
-              {currentPlan === "ultimate" ? "Current Plan" : loading ? "Loading..." : "Upgrade to Business"}
+              {currentPlan === "ultimate" ? "Current Plan" : "Upgrade to Business"}
             </button>
           </div>
 

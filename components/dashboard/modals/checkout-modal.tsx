@@ -1,9 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { X, Lock, CheckCircle2, ArrowRight, CreditCard, Globe } from "lucide-react";
+import { X, Lock, CheckCircle2, ArrowRight, CreditCard, Globe, ShieldCheck } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { toast } from "sonner";
+import { launchRazorpayCheckout } from "@/lib/billing/razorpay-client";
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -17,14 +18,6 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
   const { data: session, update } = useSession();
   const [paymentType, setPaymentType] = useState<"card" | "upi">("card");
 
-  // Form Fields
-  const [cardNumber, setCardNumber] = useState("");
-  const [cardName, setCardName] = useState(session?.user?.name || "");
-  const [cardExpiry, setCardExpiry] = useState("");
-  const [cardCvc, setCardCvc] = useState("");
-  const [postalCode, setPostalCode] = useState("");
-  const [upiId, setUpiId] = useState("");
-
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
 
@@ -35,25 +28,6 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
   const totalAmount = isAnnual ? monthlyPrice * 12 : monthlyPrice;
   const originalAmount = plan === "pro" ? 144 : 264;
   const savings = originalAmount - totalAmount;
-
-  function formatCardNumber(value: string) {
-    const v = value.replace(/\s+/g, "").replace(/[^0-9]/gi, "");
-    const matches = v.match(/\d{4,16}/g);
-    const match = (matches && matches[0]) || "";
-    const parts = [];
-    for (let i = 0, len = match.length; i < len; i += 4) {
-      parts.push(match.substring(i, i + 4));
-    }
-    return parts.length ? parts.join(" ") : value;
-  }
-
-  function formatExpiry(value: string) {
-    const v = value.replace(/\s+/g, "").replace(/[^0-9]/gi, "");
-    if (v.length >= 2) {
-      return `${v.substring(0, 2)}/${v.substring(2, 4)}`;
-    }
-    return v;
-  }
 
   async function handleSubmitPayment(e: React.FormEvent) {
     e.preventDefault();
@@ -79,10 +53,33 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
           body: JSON.stringify({ plan }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data.orderId) {
-          toast.info(`Razorpay order ${data.orderId} created. Complete payment via Razorpay to activate.`);
-        } else {
+        if (!res.ok || !data.orderId || !data.keyId) {
           toast.error(data.error || "Unable to create Razorpay order.");
+          return;
+        }
+
+        const checkoutResult = await launchRazorpayCheckout({
+          orderId: data.orderId,
+          amount: data.amount,
+          currency: data.currency || "INR",
+          keyId: data.keyId,
+          planTitle,
+          userEmail: session?.user?.email,
+          userName: session?.user?.name,
+        });
+
+        if (checkoutResult.status === "verified") {
+          await update();
+          setIsSuccess(true);
+          toast.success(`Upgraded to ${planTitle}!`);
+          setTimeout(() => {
+            onSuccess?.();
+            onClose();
+          }, 1200);
+        } else if (checkoutResult.status === "error") {
+          toast.error(checkoutResult.error || "Razorpay verification failed.");
+        } else {
+          toast.info("Razorpay checkout closed before payment was completed.");
         }
       }
     } catch (err) {
@@ -212,98 +209,23 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
               </div>
 
               {paymentType === "card" ? (
-                <div className="space-y-3.5">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Cardholder Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
-                      placeholder="Name on card"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-medium text-zinc-400">Card Number</label>
-                      <div className="flex items-center gap-1 text-[10px] font-semibold text-zinc-500">
-                        <span>VISA</span>
-                        <span>•</span>
-                        <span>MC</span>
-                        <span>•</span>
-                        <span>AMEX</span>
-                      </div>
-                    </div>
-                    <div className="relative">
-                      <input
-                        type="text"
-                        required
-                        maxLength={19}
-                        value={cardNumber}
-                        onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
-                        placeholder="4532 0000 0000 0000"
-                        className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs font-mono text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                      />
-                      <CreditCard className="absolute right-3 top-2.5 h-4 w-4 text-zinc-500" />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">Expires</label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={5}
-                        value={cardExpiry}
-                        onChange={(e) => setCardExpiry(formatExpiry(e.target.value))}
-                        placeholder="MM / YY"
-                        className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs font-mono text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] font-medium text-zinc-400">CVC</label>
-                      <input
-                        type="password"
-                        required
-                        maxLength={4}
-                        value={cardCvc}
-                        onChange={(e) => setCardCvc(e.target.value.replace(/\D/g, ""))}
-                        placeholder="123"
-                        className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs font-mono text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">Postal / Zip Code</label>
-                    <input
-                      type="text"
-                      required
-                      value={postalCode}
-                      onChange={(e) => setPostalCode(e.target.value)}
-                      placeholder="10001"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs font-mono text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3.5">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-medium text-zinc-400">UPI Virtual Payment Address</label>
-                    <input
-                      type="text"
-                      required
-                      value={upiId}
-                      onChange={(e) => setUpiId(e.target.value)}
-                      placeholder="name@okhdfcbank"
-                      className="w-full px-3 py-2 rounded-lg bg-[#121215] border border-[#27272a] text-xs text-white placeholder:text-zinc-600 outline-none focus:border-zinc-400 transition"
-                    />
+                <div className="p-3.5 rounded-lg bg-[#121215] border border-[#27272a] space-y-1.5 text-xs text-zinc-300">
+                  <div className="flex items-center gap-2 font-semibold text-white">
+                    <Lock className="h-3.5 w-3.5 text-blue-400" />
+                    <span>Stripe Hosted Checkout</span>
                   </div>
                   <p className="text-[11px] text-zinc-400 leading-normal">
-                    You will receive a payment request notification on your UPI app to complete authorization.
+                    Continue to Stripe&apos;s encrypted checkout to enter your card details safely. No raw card numbers are collected in this app.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-2 p-3.5 rounded-lg bg-[#121215] border border-[#27272a]">
+                  <div className="flex items-center gap-2 font-semibold text-xs text-white">
+                    <ShieldCheck className="h-3.5 w-3.5 text-purple-400" />
+                    <span>Razorpay Checkout (UPI / NetBanking / Cards)</span>
+                  </div>
+                  <p className="text-[11px] text-zinc-400 leading-normal">
+                    A secure Razorpay popup will open so you can authorize with UPI, NetBanking, or Card and verify immediately.
                   </p>
                 </div>
               )}
@@ -314,7 +236,13 @@ export function CheckoutModal({ isOpen, onClose, plan, isAnnual, onSuccess }: Ch
                 disabled={isProcessing}
                 className="w-full py-2.5 rounded-lg bg-white hover:bg-zinc-200 text-black font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition disabled:opacity-50 active:scale-[0.99] cursor-pointer mt-2"
               >
-                <span>{isProcessing ? "Processing Payment..." : `Pay $${totalAmount}.00`}</span>
+                <span>
+                  {isProcessing
+                    ? "Connecting..."
+                    : paymentType === "card"
+                      ? `Continue to Stripe ($${totalAmount}.00)`
+                      : "Pay with Razorpay"}
+                </span>
                 {!isProcessing && <ArrowRight className="h-3.5 w-3.5" />}
               </button>
 
