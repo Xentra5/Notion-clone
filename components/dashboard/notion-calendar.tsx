@@ -162,21 +162,30 @@ function seedEvents(): CalendarEvent[] {
 function EventModal({
   event,
   defaultDate,
+  defaultTime,
   onSave,
   onDelete,
   onClose,
 }: {
   event?: CalendarEvent;
   defaultDate?: string;
+  defaultTime?: string;
   onSave: (e: CalendarEvent) => void;
   onDelete?: (id: string) => void;
   onClose: () => void;
 }) {
   const isEdit = !!event;
+  const computedDefaultEnd = useMemo(() => {
+    if (!defaultTime) return "10:00";
+    const [hh, mm] = defaultTime.split(":").map((n) => parseInt(n, 10));
+    if (!Number.isFinite(hh)) return "10:00";
+    const endHour = Math.min(23, hh + 1);
+    return `${pad(endHour)}:${Number.isFinite(mm) ? pad(mm) : "00"}`;
+  }, [defaultTime]);
   const [title, setTitle] = useState(event?.title ?? "");
   const [date, setDate] = useState(event?.date ?? defaultDate ?? todayStr());
-  const [startTime, setStartTime] = useState(event?.startTime ?? "09:00");
-  const [endTime, setEndTime] = useState(event?.endTime ?? "10:00");
+  const [startTime, setStartTime] = useState(event?.startTime ?? defaultTime ?? "09:00");
+  const [endTime, setEndTime] = useState(event?.endTime ?? computedDefaultEnd);
   const [allDay, setAllDay] = useState(event?.allDay ?? false);
   const [color, setColor] = useState<EventColor>(event?.color ?? "blue");
   const [description, setDescription] = useState(event?.description ?? "");
@@ -478,6 +487,7 @@ function WeekView({
   day,
   events,
   today,
+  singleDay = false,
   onSlotClick,
   onEventClick,
 }: {
@@ -486,23 +496,26 @@ function WeekView({
   day: number;
   events: CalendarEvent[];
   today: string;
+  singleDay?: boolean;
   onSlotClick: (date: string, time: string) => void;
   onEventClick: (event: CalendarEvent) => void;
 }) {
   const startOfWeek = useMemo(() => {
     const d = new Date(year, month, day);
-    const dow = d.getDay();
-    d.setDate(d.getDate() - dow);
+    if (!singleDay) {
+      const dow = d.getDay();
+      d.setDate(d.getDate() - dow);
+    }
     return d;
-  }, [year, month, day]);
+  }, [year, month, day, singleDay]);
 
   const weekDays = useMemo(() =>
-    Array.from({ length: 7 }, (_, i) => {
+    Array.from({ length: singleDay ? 1 : 7 }, (_, i) => {
       const d = new Date(startOfWeek);
       d.setDate(d.getDate() + i);
       return d;
     }),
-    [startOfWeek]
+    [startOfWeek, singleDay]
   );
 
   const hours = Array.from({ length: 24 }, (_, i) => i);
@@ -519,7 +532,7 @@ function WeekView({
       {/* Header row */}
       <div className="grid border-b border-foreground/[0.06]" style={{ gridTemplateColumns: "3.5rem 1fr" }}>
         <div />
-        <div className="grid grid-cols-7">
+        <div className="grid" style={{ gridTemplateColumns: `repeat(${weekDays.length}, minmax(0, 1fr))` }}>
           {weekDays.map(d => {
             const ds = formatDate(d);
             const isToday = ds === today;
@@ -542,7 +555,7 @@ function WeekView({
       {/* All-day row */}
       <div className="grid border-b border-foreground/[0.06]" style={{ gridTemplateColumns: "3.5rem 1fr" }}>
         <div className="text-[10px] text-foreground/40 pt-1.5 pr-2 text-right">ALL DAY</div>
-        <div className="grid grid-cols-7 min-h-[32px]">
+        <div className="grid min-h-[32px]" style={{ gridTemplateColumns: `repeat(${weekDays.length}, minmax(0, 1fr))` }}>
           {weekDays.map(d => {
             const ds = formatDate(d);
             const allDayEvts = events.filter(e => e.date === ds && e.allDay);
@@ -567,7 +580,7 @@ function WeekView({
               </div>
             ))}
           </div>
-          <div className="grid grid-cols-7 border-l border-foreground/[0.05]">
+          <div className="grid border-l border-foreground/[0.05]" style={{ gridTemplateColumns: `repeat(${weekDays.length}, minmax(0, 1fr))` }}>
             {weekDays.map(d => {
               const ds = formatDate(d);
               return (
@@ -711,7 +724,7 @@ export function NotionCalendarPage() {
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [newEventDate, setNewEventDate] = useState<string | undefined>();
-  const [, setNewEventTime] = useState<string | undefined>();
+  const [newEventTime, setNewEventTime] = useState<string | undefined>();
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | undefined>();
   const [showModal, setShowModal] = useState(false);
 
@@ -726,13 +739,18 @@ export function NotionCalendarPage() {
         if (dbEvents.length > 0) {
           setEvents(dbEvents as CalendarEvent[]);
         } else {
-          // If no events in DB yet, seed initial events to MongoDB
+          // If no events in DB yet, seed initial events to MongoDB and keep returned DB IDs
           const seeds = seedEvents();
           setEvents(seeds);
           try {
+            const createdEvents: CalendarEvent[] = [];
             for (const s of seeds) {
               const { id: _ignored, ...data } = s;
-              await createCalendarEvent(data);
+              const created = await createCalendarEvent(data);
+              createdEvents.push(created as CalendarEvent);
+            }
+            if (!cancelled && createdEvents.length > 0) {
+              setEvents(createdEvents);
             }
           } catch {
             // Non-critical
@@ -977,6 +995,7 @@ export function NotionCalendarPage() {
           day={day}
           events={events}
           today={today}
+          singleDay
           onSlotClick={(date, time) => openNewEvent(date, time)}
           onEventClick={openEditEvent}
         />
@@ -995,6 +1014,7 @@ export function NotionCalendarPage() {
         <EventModal
           event={editingEvent}
           defaultDate={newEventDate}
+          defaultTime={newEventTime}
           onSave={saveEvent}
           onDelete={deleteEvent}
           onClose={() => setShowModal(false)}

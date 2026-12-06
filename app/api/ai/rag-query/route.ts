@@ -6,6 +6,16 @@ import User from "@/lib/models/user";
 import { searchDuckDuckGo } from "@/lib/duckduckgo";
 import { serverCache, hashQuery } from "@/lib/cache";
 import { checkRateLimit } from "@/lib/ratelimit";
+import {
+  buildWorkspaceSystemInstruction,
+  checkInputGuardrails,
+  findRelevantPages,
+  GEMINI_SAFETY_SETTINGS,
+  isWorkspaceReferentialQuery,
+  sanitizeHistory,
+  sanitizeUntrustedText,
+  scanAndRedactOutput,
+} from "@/lib/ai-guardrails";
 
 const PYTHON_RAG_SERVICE_URL = process.env.RAG_SERVICE_URL || "http://localhost:8000";
 
@@ -66,14 +76,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { question, pageId, pageTitle, pageContent, history } = body as {
+    const body = (await request.json().catch(() => null)) as {
       question?: unknown;
       pageId?: unknown;
       pageTitle?: unknown;
       pageContent?: unknown;
       history?: { role: "user" | "assistant"; text: string }[];
-    };
+    } | null;
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
+    const { question, pageId, pageTitle, pageContent, history } = body;
 
     if (typeof question !== "string" || !question.trim()) {
       return NextResponse.json({ error: "Question is required" }, { status: 400 });
@@ -92,8 +105,51 @@ export async function POST(request: NextRequest) {
     const activePageId = typeof pageId === "string" && pageId.trim() ? pageId.trim() : null;
     const providedTitle = typeof pageTitle === "string" && pageTitle.trim() ? pageTitle.trim() : "";
     const providedContent = typeof pageContent === "string" && pageContent.trim() ? pageContent.trim() : "";
+    const safeHistory = sanitizeHistory(history, 12, 2000);
+
+    // Deterministic guardrail gate (runs before quota increment or cache lookup)
+    const inputCheck = checkInputGuardrails(q);
+    if (!inputCheck.allowed) {
+      return NextResponse.json({
+        answer: inputCheck.safeRefusal,
+        citations: [],
+        source: "guardrail",
+        blocked: true,
+      });
+    }
 
     const userEmail = session.user.email.toLowerCase();
+
+    // ─── 1. Check AI Response In-Memory Cache (before charging free quota) ─────
+    const queryHash = hashQuery(
+      `${userEmail}:${activePageId || "workspace"}:${q}:${providedContent ? hashQuery(providedContent) : ""}`
+    );
+    const aiResponseCacheKey = `ai:res:${userEmail}:${queryHash}`;
+    const isInteractiveCmd = /^\/(kanban|table)\b/i.test(q);
+
+    if (!isInteractiveCmd) {
+      const cached = serverCache.get<Record<string, unknown>>(aiResponseCacheKey);
+      if (cached) {
+        return NextResponse.json(cached);
+      }
+    }
+
+    // Non-LLM instant interactive commands (don't burn free AI quota)
+    if (isInteractiveCmd) {
+      const isKanbanOnly = /^\/kanban\b/i.test(q);
+      const title = q.replace(/^\/(kanban|table)\s*/i, "").trim() || (isKanbanOnly ? "Project Workspace Kanban" : "Workspace Matrix Table");
+      return NextResponse.json({
+        answer: isKanbanOnly
+          ? `🗄️ **Kanban Board created in active page**\n\nInteractive board: **${title}**`
+          : `📊 **Matrix Table created in active page**\n\nData Table: **${title}**`,
+        citations: [],
+        source: isKanbanOnly ? "kanban" : "table",
+        action: "append_block",
+        blockType: isKanbanOnly ? "kanban" : "table",
+        content: title,
+      });
+    }
+
     await connectToDatabase();
     const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
     if (userDoc && userDoc.plan === "free") {
@@ -113,42 +169,43 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // ─── 1. Check AI Response In-Memory Cache ───────────────────────────────
-    const queryHash = hashQuery(
-      `${session.user.email}:${activePageId || "workspace"}:${q}:${providedContent ? hashQuery(providedContent) : ""}`
-    );
-    const aiResponseCacheKey = `ai:res:${session.user.email}:${queryHash}`;
-    const isInteractiveCmd = /^\/(kanban|table)\b/i.test(q);
-
-    if (!isInteractiveCmd) {
-      const cached = serverCache.get<Record<string, unknown>>(aiResponseCacheKey);
-      if (cached) {
-        return NextResponse.json(cached);
-      }
-    }
-
     const respondWithCache = (payload: Record<string, unknown>, ttl = 300) => {
-      if (!isInteractiveCmd && payload.answer && !payload.error) {
-        serverCache.set(aiResponseCacheKey, payload, ttl);
+      const nextPayload = { ...payload };
+      let outputBlocked = false;
+      if (typeof nextPayload.answer === "string") {
+        const scanned = scanAndRedactOutput(nextPayload.answer);
+        nextPayload.answer = scanned.text;
+        outputBlocked = scanned.blocked;
       }
-      return NextResponse.json(payload);
+      if (typeof nextPayload.content === "string") {
+        const scannedContent = scanAndRedactOutput(nextPayload.content);
+        nextPayload.content = scannedContent.text;
+        if (scannedContent.blocked) {
+          outputBlocked = true;
+          delete nextPayload.action;
+        }
+      }
+      if (!isInteractiveCmd && !outputBlocked && nextPayload.answer && !nextPayload.error) {
+        serverCache.set(aiResponseCacheKey, nextPayload, ttl);
+      }
+      return NextResponse.json(nextPayload);
     };
 
     // ─── 2. Fetch Workspace Pages with In-Memory Caching ────────────────────
-    const workspaceCacheKey = `pages:workspace:${session.user.email}`;
+    const workspaceCacheKey = `pages:workspace:${userEmail}`;
     let pages = serverCache.get<RawPage[]>(workspaceCacheKey);
 
     if (!pages) {
       await connectToDatabase();
       pages = (await Page.find({
-        userId: session.user.email,
+        userId: userEmail,
         $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
       }).lean()) as RawPage[];
 
       serverCache.set(workspaceCacheKey, pages, 180);
     }
 
-    const workspaceId = session.user.email.toLowerCase();
+    const workspaceId = userEmail;
     // Batch index in the background without flooding parallel requests
     if (pages.length > 0) {
       void fetch(`${PYTHON_RAG_SERVICE_URL}/index-pages-batch`, {
@@ -185,17 +242,18 @@ export async function POST(request: NextRequest) {
     );
     const workspaceContext = pages
       .map((p) => {
+        const safeTitle = sanitizeUntrustedText(p.title || "Untitled", 200);
         const textBlocks = (p.blocks || [])
           .filter((b: RawBlock) => b.properties?.text)
-          .map((b: RawBlock) => b.properties?.text || "")
+          .map((b: RawBlock) => sanitizeUntrustedText(b.properties?.text || "", 400))
           .join(" ")
-          .slice(0, 300);
-        return `Page: "${p.title || "Untitled"}"\nContent: ${textBlocks || "(empty)"}`;
+          .slice(0, 350);
+        return `Page: "${safeTitle}"\nContent: ${textBlocks || "(empty)"}`;
       })
       .join("\n\n");
-    const conversationContext = Array.isArray(history)
-      ? history.slice(-12).map((turn) => `${turn.role}: ${turn.text}`).join("\n")
-      : "";
+    const conversationContext = safeHistory
+      .map((turn) => `${turn.role}: ${turn.text}`)
+      .join("\n");
 
     // ─── Slash command & natural language intent detection ──────────────────────
     const isSummaryCmd =
@@ -231,7 +289,7 @@ export async function POST(request: NextRequest) {
             workspaceId,
             pageId: typeof pageId === "string" ? pageId : undefined,
             question: q,
-            history: Array.isArray(history) ? history.slice(-12) : [],
+            history: safeHistory,
             // SECURITY: geminiApiKey is NOT sent — the Python service reads its own env.
           }),
           signal: AbortSignal.timeout(10000),
@@ -316,9 +374,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // ─── Gate: no valid API key → return clear setup error immediately ────────────
-    // ─── Try Python LangChain RAG microservice — only for normal Q&A ─────────────
-    if (!isSummaryCmd || !providedContent) {
+    // ─── Try Python LangChain RAG microservice — only for non-summary Q&A ───────
+    if (!isSummaryCmd) {
       try {
         const ragRes = await fetch(`${PYTHON_RAG_SERVICE_URL}/query`, {
           method: "POST",
@@ -330,7 +387,7 @@ export async function POST(request: NextRequest) {
             workspaceId,
             pageId: typeof pageId === "string" ? pageId : undefined,
             question: q,
-            history: Array.isArray(history) ? history.slice(-12) : [],
+            history: safeHistory,
             // SECURITY: geminiApiKey is NOT sent — the Python service reads its own env.
           }),
           signal: AbortSignal.timeout(12000),
@@ -351,6 +408,7 @@ export async function POST(request: NextRequest) {
             !answerStr ||
             answerStr.includes("To unlock live AI writing") ||
             answerStr.includes("No content available") ||
+            answerStr.includes("don't have enough context") ||
             data.source === "out_of_context";
 
           if (answerStr && !isBadFallback) {
@@ -370,10 +428,6 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (!isValidGeminiKey(GEMINI_API_KEY)) {
-      return NextResponse.json({ answer: NO_KEY_ANSWER, citations: [], source: "no_key" });
-    }
-
     // /write or natural language write command
     if (isWriteCmd) {
       const instruction = q.replace(/^(\/write|write|draft)\s*/i, "").trim();
@@ -385,30 +439,42 @@ export async function POST(request: NextRequest) {
         });
       }
 
-      const content = await callGemini(
-        `You are Notion AI, an expert writing assistant for documents and notes.
-Instructions:
-- Write clean, comprehensive, well-structured content for the user's document based on the following instruction: "${instruction}".
-- Format with markdown headings (##, ###), clear paragraphs, bullet points (-), numbered lists (1.), quotes (>), checklists (- [ ] ), and code blocks where appropriate.
-- Understand the user's intent even if their query contains typos, misspellings, or grammatical errors.
-- NEVER comment on, quote, or mention any spelling mistakes, grammar errors, or prompt phrasing.
-- Return ONLY the final structured markdown content. No greetings, no "Here is...", no "Sure!".
+      const rawContent = await callGemini(
+        `Write clean, comprehensive, well-structured Markdown content for the user's document based on the request inside <user_question>.
+Format with markdown headings (##, ###), clear paragraphs, bullet points (-), numbered lists (1.), quotes (>), checklists (- [ ] ), and code blocks where appropriate.
 
-Previous conversation:
+<conversation_history>
 ${conversationContext || "(none)"}
+</conversation_history>
 
-Workspace context:
-${workspaceContext}`,
-        GEMINI_API_KEY
+<workspace_context>
+${workspaceContext || "(none)"}
+</workspace_context>
+
+<user_question>
+${sanitizeUntrustedText(instruction, 4000)}
+</user_question>`,
+        GEMINI_API_KEY,
+        buildWorkspaceSystemInstruction("write")
       );
+      const scannedWrite = scanAndRedactOutput(rawContent);
+
+      if (scannedWrite.blocked) {
+        return NextResponse.json({
+          answer: scannedWrite.text,
+          citations: [],
+          source: "guardrail",
+          blocked: true,
+        });
+      }
 
       return NextResponse.json({
-        answer: `✍️ **Content written to active page**\n\n${content}`,
+        answer: `✍️ **Content written to active page**\n\n${scannedWrite.text}`,
         citations: [],
         source: "agent_write",
         action: "append_block",
         blockType: "paragraph",
-        content,
+        content: scannedWrite.text,
       });
     }
 
@@ -422,21 +488,30 @@ ${workspaceContext}`,
           source: "code_help",
         });
       }
-      const codeAnswer = GEMINI_API_KEY
+      const rawCodeAnswer = GEMINI_API_KEY
         ? await callGemini(
-            `You are an expert programming assistant.
-Instructions:
-- Provide a clear, concise explanation and a complete, well-formatted code block wrapped in \`\`\`language ... \`\`\`.
-- Understand the user's intent even if their request has misspellings or informal phrasing.
-- NEVER comment on typos or grammar.
-
-Previous conversation:
+            `<conversation_history>
 ${conversationContext || "(none)"}
+</conversation_history>
 
-User request: ${instruction}`,
-            GEMINI_API_KEY
+<user_question>
+${sanitizeUntrustedText(instruction, 4000)}
+</user_question>`,
+            GEMINI_API_KEY,
+            buildWorkspaceSystemInstruction("code")
           )
         : "AI code generation needs a Gemini API key.";
+
+      const scannedCode = scanAndRedactOutput(rawCodeAnswer);
+      if (scannedCode.blocked) {
+        return NextResponse.json({
+          answer: scannedCode.text,
+          citations: [],
+          source: "guardrail",
+          blocked: true,
+        });
+      }
+      const codeAnswer = scannedCode.text;
 
       // Extract code snippet and language for page block append
       const langMatch = /```([a-zA-Z0-9_-]*)\r?\n([\s\S]*?)```/.exec(codeAnswer);
@@ -472,26 +547,20 @@ User request: ${instruction}`,
 
       // If active page has content, summarize it directly
       if (pageText.trim()) {
-        if (GEMINI_API_KEY) {
+        if (isValidGeminiKey(GEMINI_API_KEY)) {
           const geminiAnswer = await callGemini(
-            `You are Notion AI, an expert workspace assistant. Write a comprehensive, well-structured executive summary of the following note with clear sections:
-
+            `Write a structured executive summary of the page inside <workspace_context> using these sections:
 ## 📌 Executive Summary
-(2-3 clear sentences summarizing the core idea)
-
 ## 🔑 Key Points & Highlights
-(bullet points of key information)
-
 ## ✅ Action Items & Next Steps
-(extracted or suggested action items, or "None specified")
-
 ## 💡 Key Insights & Takeaways
-(concluding thoughts or recommendations)
 
-Page Title: "${targetTitle}"
-Page Content:
-${pageText.slice(0, 10000)}`,
-            GEMINI_API_KEY
+<workspace_context>
+Page Title: "${sanitizeUntrustedText(targetTitle, 200)}"
+${sanitizeUntrustedText(pageText, 10000)}
+</workspace_context>`,
+            GEMINI_API_KEY,
+            buildWorkspaceSystemInstruction("summary")
           );
           return respondWithCache({
             answer: `📝 **Page Summary: "${targetTitle}"**\n\n${geminiAnswer}`,
@@ -513,19 +582,22 @@ ${pageText.slice(0, 10000)}`,
 
       // 3. If active page has no text, check if workspace has other pages with content
       if (contentCount > 0 && pageCount > 0) {
-        if (GEMINI_API_KEY) {
+        if (isValidGeminiKey(GEMINI_API_KEY)) {
           const geminiAnswer = await callGemini(
-            `You are Notion AI. Based on these workspace pages, write a concise workspace executive summary:
+            `Write a concise workspace executive summary using these sections:
 ## 📌 Key Topics
 ## ✅ Action Items
 ## 💡 Key Insights
 
-Previous conversation:
+<conversation_history>
 ${conversationContext || "(none)"}
+</conversation_history>
 
-Workspace pages:
-${workspaceContext}`,
-            GEMINI_API_KEY
+<workspace_context>
+${workspaceContext}
+</workspace_context>`,
+            GEMINI_API_KEY,
+            buildWorkspaceSystemInstruction("summary")
           );
           return respondWithCache({
             answer: `📝 **Workspace Executive Summary** (${pageCount} pages)\n\n${geminiAnswer}`,
@@ -548,56 +620,76 @@ ${workspaceContext}`,
       });
     }
 
+    // Gate remaining Gemini-backed actions (/write, /code, normal Q&A) when no valid key
+    if (!isValidGeminiKey(GEMINI_API_KEY)) {
+      return NextResponse.json({ answer: NO_KEY_ANSWER, citations: [], source: "no_key" });
+    }
+
     // Normal Q&A with Gemini
     if (GEMINI_API_KEY) {
-      // Check if query matches any workspace notes
-      const normalizedQ = q.toLowerCase();
-      const hasWorkspaceMatch = pages.some((p) => {
-        const titleMatch = (p.title || "").toLowerCase().includes(normalizedQ);
-        const blockMatch = (p.blocks || []).some((b: RawBlock) =>
-          (b.properties?.text || "").toLowerCase().includes(normalizedQ)
-        );
-        return titleMatch || blockMatch;
-      });
+      const relevantPages = findRelevantPages(pages, q, activePageId);
 
-      if (hasWorkspaceMatch && contentCount > 0) {
+      if (relevantPages.length > 0 && contentCount > 0) {
+        const focusedContext = relevantPages
+          .slice(0, 6)
+          .map((p) => {
+            const safeTitle = sanitizeUntrustedText(p.title || "Untitled", 200);
+            const textBlocks = (p.blocks || [])
+              .filter((b: RawBlock) => b.properties?.text)
+              .map((b: RawBlock) => sanitizeUntrustedText(b.properties?.text || "", 800))
+              .join("\n")
+              .slice(0, 2000);
+            return `Page: "${safeTitle}"\nContent:\n${textBlocks || "(empty)"}`;
+          })
+          .join("\n\n");
+
         const workspaceAnswer = await callGemini(
-          `You are Notion AI, an expert workspace assistant. Answer the user's question using the workspace notes below.
-If the question is directly answered by the workspace content, provide a clear, helpful response.
-
-Previous conversation:
+          `<conversation_history>
 ${conversationContext || "(none)"}
+</conversation_history>
 
-Workspace pages (${pageCount} pages):
-${workspaceContext}
+<workspace_context>
+${focusedContext}
+</workspace_context>
 
-User question: ${q}`,
-          GEMINI_API_KEY
+<user_question>
+${sanitizeUntrustedText(q, 4000)}
+</user_question>`,
+          GEMINI_API_KEY,
+          buildWorkspaceSystemInstruction("workspace_qa")
         );
         return respondWithCache({
           answer: workspaceAnswer,
-          citations: pages.slice(0, 3).map((p) => ({ pageId: p._id.toString(), title: p.title || "Untitled" })),
+          citations: relevantPages.slice(0, 4).map((p) => ({ pageId: p._id.toString(), title: p.title || "Untitled" })),
           source: "gemini_rag",
         }, 300);
       }
 
-      // General knowledge fallback when question isn't in workspace notes
-      const generalAnswer = await callGemini(
-        `You are Notion AI, an intelligent workspace assistant.
-Instructions:
-- Provide a clear, thorough, and well-structured answer to the user's question: "${q}".
-- Format your response with clear markdown headings, paragraphs, bullet points, or code snippets where appropriate.
-- Understand the user's intent even if their query contains typos, misspellings, or broken grammar.
-- NEVER comment on, quote, or mention any spelling mistakes, grammar errors, or prompt phrasing.
-- Directly deliver the informative, structured answer.
+      // Prevent hallucinating workspace facts when user explicitly asks about their workspace/notes
+      if (isWorkspaceReferentialQuery(q)) {
+        return NextResponse.json({
+          answer:
+            "I couldn't find matching content in your workspace notes for that question. Try opening the relevant page, adding notes, or using `/search` for web lookup.",
+          citations: [],
+          source: "workspace_not_found",
+        });
+      }
 
-Previous conversation:
-${conversationContext || "(none)"}`,
-        GEMINI_API_KEY
+      // Scoped productivity fallback when question isn't workspace-specific
+      const generalAnswer = await callGemini(
+        `<conversation_history>
+${conversationContext || "(none)"}
+</conversation_history>
+
+<user_question>
+${sanitizeUntrustedText(q, 4000)}
+</user_question>`,
+        GEMINI_API_KEY,
+        buildWorkspaceSystemInstruction("general_productivity")
       );
 
       return respondWithCache({
-        answer: `${generalAnswer}\n\n*(Answered with Notion AI general knowledge. Try \`/search\` for live web search or \`/write\` to add directly to this page.)*`,
+        answer: generalAnswer,
         citations: [],
         source: "general_ai",
       }, 600);
@@ -614,7 +706,7 @@ ${conversationContext || "(none)"}`,
   }
 }
 
-async function callGemini(prompt: string, apiKey: string): Promise<string> {
+async function callGemini(prompt: string, apiKey: string, systemInstruction?: string): Promise<string> {
   const cleanKey = apiKey.replace(/^["']|["']$/g, "").trim();
   if (!cleanKey || cleanKey === "your-gemini-api-key-here") {
     return "⚠️ Please set a valid GEMINI_API_KEY in your .env file (get one free at https://aistudio.google.com/app/apikey).";
@@ -631,17 +723,30 @@ async function callGemini(prompt: string, apiKey: string): Promise<string> {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
+            ...(systemInstruction
+              ? { systemInstruction: { parts: [{ text: systemInstruction }] } }
+              : {}),
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
+            safetySettings: GEMINI_SAFETY_SETTINGS,
+            generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
           }),
           signal: AbortSignal.timeout(20000),
         }
       );
 
       const data = (await res.json().catch(() => ({}))) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
+        candidates?: {
+          finishReason?: string;
+          content?: { parts?: { text?: string }[] };
+        }[];
+        promptFeedback?: { blockReason?: string };
         error?: { message?: string; code?: number };
       };
+
+      const finishReason = data.candidates?.[0]?.finishReason;
+      if (data.promptFeedback?.blockReason || finishReason === "SAFETY" || finishReason === "RECITATION") {
+        return "I cannot answer that request because it triggered safety or content policy restrictions.";
+      }
 
       if (res.ok && data.candidates?.[0]?.content?.parts?.[0]?.text) {
         return data.candidates[0].content.parts[0].text;

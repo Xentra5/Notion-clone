@@ -49,10 +49,19 @@ export function useGhostwriter({
   const dismissGhost = useCallback(() => {
     setGhostText("");
     setTargetBlockId(null);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
+      abortControllerRef.current = null;
     }
   }, []);
+
+  useEffect(() => {
+    lastFetchedTextRef.current = "";
+  }, [focusedBlockId]);
 
   const acceptGhost = useCallback(() => {
     if (!ghostText || !targetBlockId || targetBlockId !== focusedBlockId) return;
@@ -117,7 +126,9 @@ export function useGhostwriter({
           console.warn("[Ghostwriter fetch error]", err);
         }
       } finally {
-        setIsLoading(false);
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
       }
     }, 700); // 700ms typing pause
 

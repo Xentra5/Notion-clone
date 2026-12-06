@@ -79,13 +79,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         toggleCommandPalette();
       } else if ((e.metaKey || e.ctrlKey) && e.key === "/") {
         e.preventDefault();
-        setUtilityPage("Help");
-        setActivePage({ title: "Help" });
+        router.push("/dashboard/help");
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [toggleCommandPalette, setUtilityPage, setActivePage]);
+  }, [toggleCommandPalette, router]);
 
   // Bridge legacy window custom events from deeply nested components to the store
   useEffect(() => {
@@ -104,12 +103,23 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     };
   }, []);
 
-  // Sync active page info when navigating to a page URL
+  // Sync active page info when navigating to a page URL (cancel stale fetches on fast switching)
   useEffect(() => {
-    if (!pageId) return;
+    if (!pageId) {
+      setActivePage({
+        pageId: undefined,
+        blocks: [],
+        isStarred: false,
+        permission: "Private",
+        parentPageId: null,
+      });
+      return;
+    }
+    let cancelled = false;
     setActivePage({ pageId });
     getPage(pageId)
-      .then((p) =>
+      .then((p) => {
+        if (cancelled) return;
         setActivePage({
           pageId,
           title: p.title,
@@ -118,10 +128,25 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           isStarred: Boolean(p.isStarred),
           permission: p.permission ?? "Private",
           parentPageId: p.parentPageId ?? null,
-        })
-      )
-      .catch(() => setActivePage({ title: "Page Not Found", blocks: [] }));
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setActivePage({ title: "Page Not Found", blocks: [] });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [pageId, setActivePage]);
+
+  if (status !== "authenticated") {
+    return (
+      <div className="flex h-screen w-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading workspace...
+      </div>
+    );
+  }
 
   async function handleConfirmDelete() {
     if (!deleteTargetId) return;

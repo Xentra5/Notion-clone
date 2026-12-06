@@ -38,16 +38,19 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     await connectToDatabase();
 
     // Verify the requester owns (or has access to) this page
-    const page = await Page.findOne({
+    const page = (await Page.findOne({
       _id: pageId,
-      userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
-      .select("_id title")
-      .lean();
+      .select("_id userId title permission")
+      .lean()) as { _id: mongoose.Types.ObjectId; userId: string; title: string; permission?: string } | null;
 
     if (!page) {
-      // Also allow collaborators to see the list
+      return NextResponse.json({ error: "Page not found" }, { status: 404 });
+    }
+
+    const isOwner = page.userId.trim().toLowerCase() === userEmail;
+    if (!isOwner) {
       const collab = await Collaboration.findOne({
         pageId,
         invitedEmail: userEmail,
@@ -63,7 +66,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       .sort({ createdAt: -1 })
       .lean();
 
-    return NextResponse.json({ collaborators });
+    return NextResponse.json({
+      collaborators,
+      isPublic: page.permission === "Public",
+    });
   } catch (error) {
     console.error("Error fetching collaborators:", error);
     return NextResponse.json(
@@ -165,8 +171,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     );
 
     // Build the accept URL
-    const baseUrl = process.env.NEXTAUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+    const baseUrl = (process.env.NEXTAUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000").replace(/\/+$/, "");
     const inviteUrl = `${baseUrl}/invite/accept?token=${token}`;
+
+    serverCache.invalidate(`pages:shared:${normalizedEmail}`);
 
     // Send the invite email (dev: logs to console)
     await sendInviteEmail({

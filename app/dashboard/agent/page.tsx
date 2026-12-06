@@ -1046,12 +1046,12 @@ export default function AgentPage() {
           }
         }
 
-        // Augment prompt context if DeepSearch or Think mode is toggled
-        let queryMessage = trimmed;
+        // Augment prompt context if DeepSearch or Think mode is toggled (preserving selected skill prefixes)
+        let queryMessage = fullMessage;
         if (activeMode === "deepsearch") {
-          queryMessage = `[Mode: DeepSearch - Perform comprehensive search across workspace notes and web tools] ${trimmed}`;
+          queryMessage = `[Mode: DeepSearch - Perform comprehensive search across workspace notes and web tools] ${fullMessage}`;
         } else if (activeMode === "think") {
-          queryMessage = `[Mode: Extended Reasoning - Think step-by-step] ${trimmed}`;
+          queryMessage = `[Mode: Extended Reasoning - Think step-by-step] ${fullMessage}`;
         }
 
         const res = await fetch("/api/ai/agent", {
@@ -1556,29 +1556,6 @@ export default function AgentPage() {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                onClick={async () => {
-                  try {
-                    const r = await fetch("/api/user/plan", {
-                      method: "POST",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ action: "resetFreeUsage" }),
-                    });
-                    if (r.ok) {
-                      const d = await r.json();
-                      setLiveUsage({ plan: d.plan || "free", aiUsageCount: 0 });
-                      await update();
-                      toast.success("Free tier reset: 3 messages available!");
-                    }
-                  } catch {
-                    toast.error("Failed to reset credits");
-                  }
-                }}
-                className="px-3.5 py-2 rounded-xl border border-white/15 hover:bg-white/10 text-zinc-200 hover:text-white font-mono text-xs font-medium transition shrink-0"
-                title="Reset 3 free trial messages"
-              >
-                Reset 3 Free
-              </button>
               <button
                 onClick={() => setShowPricing(true)}
                 className="px-4 py-2 rounded-xl bg-white text-black font-bold text-xs hover:bg-zinc-200 transition active:scale-95 shrink-0"

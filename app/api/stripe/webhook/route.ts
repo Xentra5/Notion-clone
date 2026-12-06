@@ -16,6 +16,11 @@ interface StripeSubscription {
   id: string;
   status?: string;
   current_period_end?: number;
+  items?: {
+    data?: Array<{
+      price?: { id?: string };
+    }>;
+  };
 }
 
 interface StripeEvent {
@@ -79,6 +84,16 @@ export async function POST(request: NextRequest) {
       }
       if (!isActive && subscription.status && subscription.status !== "incomplete") {
         updateFields.plan = "free";
+      } else if (isActive) {
+        const priceId = subscription.items?.data?.[0]?.price?.id;
+        if (priceId) {
+          updateFields.stripePriceId = priceId;
+          if (priceId === process.env.STRIPE_ULTIMATE_PRICE_ID) {
+            updateFields.plan = "ultimate";
+          } else if (priceId === process.env.STRIPE_PRO_PRICE_ID) {
+            updateFields.plan = "pro";
+          }
+        }
       }
       if (Object.keys(updateFields).length > 0) {
         await User.findOneAndUpdate(

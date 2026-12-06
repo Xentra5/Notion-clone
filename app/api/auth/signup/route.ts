@@ -76,6 +76,12 @@ export async function POST(request: NextRequest) {
       { status: 201 }
     )
   } catch (error) {
+    if ((error as { code?: number })?.code === 11000) {
+      return NextResponse.json(
+        { error: 'An account with this email already exists.' },
+        { status: 409 }
+      )
+    }
     console.error('Signup error:', error)
     return NextResponse.json(
       { error: 'Something went wrong. Please try again.' },

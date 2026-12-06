@@ -54,7 +54,7 @@ export interface Page {
   icon: string;
   coverImage?: string;
   category: "Private" | "Shared" | "Meetings";
-  parentPageId?: string;
+  parentPageId?: string | null;
   isAiMeetingNote: boolean;
   isStarred?: boolean;
   permission?: "Private" | "Workspace" | "Public";
@@ -205,7 +205,7 @@ async function revalidatePage(id: string): Promise<Page> {
 type PageMutationPayload = Partial<
   Pick<Page, "title" | "blocks" | "category" | "icon" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">
 > & {
-  parentPageId?: string;
+  parentPageId?: string | null;
   isAiMeetingNote?: boolean;
 };
 
@@ -222,7 +222,7 @@ function buildOptimisticPage(id: string, data?: PageMutationPayload): Page {
     isAiMeetingNote: data?.isAiMeetingNote ?? false,
     isStarred: data?.isStarred ?? false,
     permission: data?.permission ?? "Private",
-    parentPageId: data?.parentPageId,
+    parentPageId: data?.parentPageId ?? null,
     workspaceMeta: data?.workspaceMeta,
     createdAt: now,
     updatedAt: now,
@@ -299,7 +299,7 @@ export async function createPage(data?: {
 export async function updatePage(
   id: string,
   data: Partial<Pick<Page, "title" | "blocks" | "category" | "icon" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">> & {
-    parentPageId?: string;
+    parentPageId?: string | null;
   }
 ): Promise<Page> {
   // 1. Optimistically apply change to local cache immediately
@@ -324,7 +324,11 @@ export async function updatePage(
 
     if (!res.ok) {
       const errorData = await res.json().catch(() => ({} as { detail?: string; error?: string }));
-      throw new Error(errorData.detail || errorData.error || `Failed to update page ${id}`);
+      const error = new Error(errorData.detail || errorData.error || `Failed to update page ${id}`);
+      if (res.status < 500) {
+        (error as Error & { nonRetryable?: boolean }).nonRetryable = true;
+      }
+      throw error;
     }
 
     const result = await res.json();
@@ -337,6 +341,13 @@ export async function updatePage(
 
     return updatedPage;
   } catch (err) {
+    if ((err as { nonRetryable?: boolean })?.nonRetryable) {
+      if (existing) {
+        pageDocCache.set(id, { data: existing, timestamp: Date.now() });
+        void localStore.setPageLocal(existing);
+      }
+      throw err;
+    }
     console.warn("Network update failed, enqueued for background sync:", err);
     // Queue mutation for offline/background execution
     void localStore.enqueueMutation({
@@ -360,8 +371,17 @@ export async function deletePage(id: string): Promise<void> {
 
   try {
     const res = await fetch(`/api/pages/${id}`, { method: "DELETE" });
-    if (!res.ok) throw new Error(`Failed to delete page ${id}`);
+    if (!res.ok) {
+      const error = new Error(`Failed to delete page ${id}`);
+      if (res.status < 500) {
+        (error as Error & { nonRetryable?: boolean }).nonRetryable = true;
+      }
+      throw error;
+    }
   } catch (err) {
+    if ((err as { nonRetryable?: boolean })?.nonRetryable) {
+      throw err;
+    }
     console.warn("Network delete failed, enqueued for background sync:", err);
     void localStore.enqueueMutation({
       type: "delete",

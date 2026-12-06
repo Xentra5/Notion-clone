@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { DocumentCanvas } from "@/components/dashboard/document-canvas";
 import { getPage, getPages, createPage, updatePage, type Page, type PageBlock } from "@/lib/actions/pages";
 import { localStore } from "@/lib/storage/local-store";
+import { workspaceStore } from "@/store/workspace-store";
 import type { ChecklistItem } from "@/hooks/use-pages";
 
 interface PageRouteProps {
@@ -232,8 +233,15 @@ export default function PageRoute({ params }: PageRouteProps) {
           category: "Private",
         });
 
-        // 2. Build updated blocks with the subPageId link
-        const updatedBlocks = page.blocks.map((b) =>
+        // 2. Build updated blocks from the latest activePage blocks (includes unsaved Editor blocks)
+        const latestBlocks =
+          workspaceStore.getState().activePage.pageId === pageId &&
+          Array.isArray(workspaceStore.getState().activePage.blocks) &&
+          workspaceStore.getState().activePage.blocks!.length > 0
+            ? workspaceStore.getState().activePage.blocks!
+            : page.blocks;
+
+        const updatedBlocks = latestBlocks.map((b) =>
           b.id === blockId
             ? { ...b, properties: { ...b.properties, subPageId: newPage._id, text: pageTitle } }
             : b

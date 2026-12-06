@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Page from "@/lib/models/page";
 import Collaboration from "@/lib/models/collaboration";
+import { serverCache } from "@/lib/cache";
 
 export type AccessRole = "view" | "comment" | "edit" | "full" | "owner";
 
@@ -88,4 +89,35 @@ export async function checkPageAccess(
     isOwner: false,
     page: allowed ? page : null,
   };
+}
+
+/**
+ * Invalidate `pages:shared:<collaboratorEmail>` cache entries for accepted collaborators
+ * of one or more pages after page updates, restores, deletions, or re-invites.
+ */
+export async function invalidateSharedPageCaches(pageIds: string | string[]): Promise<void> {
+  const ids = (Array.isArray(pageIds) ? pageIds : [pageIds]).filter((id) =>
+    mongoose.Types.ObjectId.isValid(id)
+  );
+  if (ids.length === 0) return;
+
+  try {
+    const collabs = (await Collaboration.find({
+      pageId: { $in: ids },
+      status: "accepted",
+    })
+      .select("invitedEmail")
+      .lean()) as Array<{ invitedEmail?: string }>;
+
+    const seen = new Set<string>();
+    for (const c of collabs) {
+      const email = c.invitedEmail?.trim().toLowerCase();
+      if (email && !seen.has(email)) {
+        seen.add(email);
+        serverCache.invalidate(`pages:shared:${email}`);
+      }
+    }
+  } catch {
+    // Non-fatal cache invalidation failure
+  }
 }

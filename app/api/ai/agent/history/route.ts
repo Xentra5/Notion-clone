@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     }
 
     await connectToDatabase();
-    const actions = await AgentActionLog.find({ userId: session.user.email })
+    const actions = await AgentActionLog.find({ userId: session.user.email.toLowerCase() })
       .sort({ createdAt: -1 })
       .limit(40)
       .lean();

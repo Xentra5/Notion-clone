@@ -230,6 +230,11 @@ export function useCollaboration({ pageId, enabled = true }: UseCollaborationOpt
       isCancelled = true;
       clearInterval(pruneTimer);
       window.removeEventListener("mousemove", handleMouseMove);
+      cursorsMapRef.current.clear();
+      activeBlocksMapRef.current.clear();
+      setCollaborators([]);
+      setRemoteCursors([]);
+      setActiveCollaboratorBlocks(new Map());
 
       if (eventSource) {
         eventSource.close();

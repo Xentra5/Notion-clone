@@ -10,8 +10,9 @@ export async function GET(request: NextRequest) {
   const session = await getSession(request);
   if (!session?.user?.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  const userEmail = session.user.email.toLowerCase();
   const pageId = pageKey(new URL(request.url).searchParams.get("pageId"));
-  const cacheKey = `ai:chat:${session.user.email}:${pageId}`;
+  const cacheKey = `ai:chat:${userEmail}:${pageId}`;
 
   // 1. Check in-memory cache
   const cachedMessages = serverCache.get(cacheKey);
@@ -21,7 +22,7 @@ export async function GET(request: NextRequest) {
 
   // 2. Fetch from MongoDB
   await connectToDatabase();
-  const chat = await AiChat.findOne({ userId: session.user.email, pageId }).lean();
+  const chat = await AiChat.findOne({ userId: userEmail, pageId }).lean();
   const messages = chat?.messages || [];
 
   // 3. Cache for 3 minutes (180 seconds)
@@ -42,15 +43,16 @@ export async function POST(request: NextRequest) {
     citations: Array.isArray(m.citations) ? m.citations.slice(0, 8) : [], source: m.source || "",
   }));
 
+  const userEmail = session.user.email.toLowerCase();
   const targetPageId = pageKey(body.pageId);
-  const cacheKey = `ai:chat:${session.user.email}:${targetPageId}`;
+  const cacheKey = `ai:chat:${userEmail}:${targetPageId}`;
 
   // Write-through cache: immediately update cache
   serverCache.set(cacheKey, messages, 180);
 
   await connectToDatabase();
   await AiChat.findOneAndUpdate(
-    { userId: session.user.email, pageId: targetPageId },
+    { userId: userEmail, pageId: targetPageId },
     { $set: { messages } }, { upsert: true, returnDocument: "after" }
   );
   return NextResponse.json({ ok: true, messages });

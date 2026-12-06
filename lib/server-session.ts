@@ -87,7 +87,7 @@ export async function getSession(request?: NextRequest | Request | null): Promis
         return {
           user: {
             id: (serverSession.user as { id?: string }).id ?? "",
-            email: serverSession.user.email,
+            email: serverSession.user.email.trim().toLowerCase(),
             name: serverSession.user.name ?? null,
           },
         };

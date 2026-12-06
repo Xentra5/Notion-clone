@@ -24,7 +24,8 @@ interface CommandPaletteProps {
 
 export function CommandPalette({ isOpen, onClose, onOpenAi }: CommandPaletteProps) {
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDarkTheme = resolvedTheme === "dark";
   const [query, setQuery] = useState("");
   const [pages, setPages] = useState<Page[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -112,11 +113,10 @@ export function CommandPalette({ isOpen, onClose, onOpenAi }: CommandPaletteProp
         onClose();
         onOpenAi();
       } else if (!query && selectedIndex === 2) {
-        setTheme(theme === "dark" ? "light" : "dark");
+        setTheme(isDarkTheme ? "light" : "dark");
         onClose();
       } else if (!query && selectedIndex === 3) {
-        useWorkspaceStore.getState().setUtilityPage("Help");
-        useWorkspaceStore.getState().setActivePage({ title: "Help" });
+        router.push("/dashboard/help");
         onClose();
       } else {
         const pageIdx = !query ? selectedIndex - 4 : selectedIndex;
@@ -208,7 +208,7 @@ export function CommandPalette({ isOpen, onClose, onOpenAi }: CommandPaletteProp
                 <button
                   type="button"
                   onClick={() => {
-                    setTheme(theme === "dark" ? "light" : "dark");
+                    setTheme(isDarkTheme ? "light" : "dark");
                     onClose();
                   }}
                   onMouseEnter={() => setSelectedIndex(2)}
@@ -220,9 +220,9 @@ export function CommandPalette({ isOpen, onClose, onOpenAi }: CommandPaletteProp
                 >
                   <div className="flex items-center gap-2.5">
                     <div className="p-1.5 rounded-lg bg-amber-500/10 text-amber-500">
-                      {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+                      {isDarkTheme ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
                     </div>
-                    <span>Toggle {theme === "dark" ? "Light" : "Dark"} Mode</span>
+                    <span>Toggle {isDarkTheme ? "Light" : "Dark"} Mode</span>
                   </div>
                   <ArrowRight className="h-3.5 w-3.5 text-muted-foreground" />
                 </button>
@@ -230,8 +230,7 @@ export function CommandPalette({ isOpen, onClose, onOpenAi }: CommandPaletteProp
                 <button
                   type="button"
                   onClick={() => {
-                    useWorkspaceStore.getState().setUtilityPage("Help");
-                    useWorkspaceStore.getState().setActivePage({ title: "Help" });
+                    router.push("/dashboard/help");
                     onClose();
                   }}
                   onMouseEnter={() => setSelectedIndex(3)}

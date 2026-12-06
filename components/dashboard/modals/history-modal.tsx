@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { History, X, RotateCcw, Clock, GitCompare } from "lucide-react";
 import { toast } from "sonner";
 import { VersionDiffModal } from "./version-diff-modal";
-import type { PageBlock } from "@/lib/actions/pages";
+import { invalidatePagesCache, type PageBlock } from "@/lib/actions/pages";
 
 interface RevisionItem {
   _id: string;
@@ -32,21 +32,29 @@ export function HistoryModal({ isOpen, onClose, pageId, currentTitle = "Current 
   const [diffRevision, setDiffRevision] = useState<RevisionItem | null>(null);
 
   useEffect(() => {
-    if (isOpen && pageId) {
-      queueMicrotask(() => {
-        setLoading(true);
-        fetch(`/api/pages/${pageId}/revisions`)
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.revisions) setRevisions(data.revisions);
-            setLoading(false);
-          })
-          .catch((err) => {
-            console.error("Fetch revisions error:", err);
-            setLoading(false);
-          });
-      });
-    }
+    if (!isOpen || !pageId) return;
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setLoading(true);
+      fetch(`/api/pages/${pageId}/revisions`)
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
+        })
+        .then((data) => {
+          if (!cancelled && data.revisions) setRevisions(data.revisions);
+        })
+        .catch((err) => {
+          console.error("Fetch revisions error:", err);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, pageId]);
 
   async function fetchRevisions() {
@@ -54,6 +62,7 @@ export function HistoryModal({ isOpen, onClose, pageId, currentTitle = "Current 
     setLoading(true);
     try {
       const res = await fetch(`/api/pages/${pageId}/revisions`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (data.revisions) {
         setRevisions(data.revisions);
@@ -73,11 +82,13 @@ export function HistoryModal({ isOpen, onClose, pageId, currentTitle = "Current 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "createSnapshot" }),
       });
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Version checkpoint created!");
-        fetchRevisions();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        toast.error(data.error || "Failed to create snapshot");
+        return;
       }
+      toast.success("Version checkpoint created!");
+      fetchRevisions();
     } catch {
       toast.error("Failed to create snapshot");
     }
@@ -92,14 +103,17 @@ export function HistoryModal({ isOpen, onClose, pageId, currentTitle = "Current 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "restoreSnapshot", revisionId }),
       });
-      const data = await res.json();
-      if (data.success) {
-        toast.success("Page restored to selected version!");
-        onClose();
-        if (onRestored) onRestored();
-        window.dispatchEvent(new CustomEvent("page-updated", { detail: { updatedAt: new Date() } }));
-        router.refresh();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        toast.error(data.error || "Failed to restore version");
+        return;
       }
+      invalidatePagesCache(pageId);
+      toast.success("Page restored to selected version!");
+      onClose();
+      if (onRestored) onRestored();
+      window.dispatchEvent(new CustomEvent("page-updated", { detail: { pageId, updatedAt: new Date() } }));
+      router.refresh();
     } catch {
       toast.error("Failed to restore version");
     } finally {

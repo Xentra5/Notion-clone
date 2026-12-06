@@ -6,7 +6,7 @@ import type { KanbanColumn, KanbanCard } from "@/hooks/use-pages";
 
 // ── Default Columns ──────────────────────────────────────────────────────────
 
-const DEFAULT_COLUMNS: KanbanColumn[] = [
+export const DEFAULT_COLUMNS: KanbanColumn[] = [
   {
     id: "col-todo",
     title: "To Do",
@@ -353,7 +353,10 @@ export function KanbanBoard({ blockId, columns: externalColumns, onColumnsChange
                           <div className="absolute right-0 top-full z-50 mt-1 w-36 bg-white dark:bg-[#2f2f2f] border border-[#e9e9e7] dark:border-[#434343] rounded-lg shadow-xl py-1 overflow-hidden">
                             <button
                               type="button"
-                              onClick={() => setEditingCard(card.id)}
+                              onClick={() => {
+                                setEditingCard(card.id);
+                                setCardMenu(null);
+                              }}
                               className="w-full text-left px-3 py-1.5 text-[12px] text-[#37352f] dark:text-[#e0dfdc] hover:bg-[#f7f7f5] dark:hover:bg-[#3d3d3d]"
                             >
                               Edit

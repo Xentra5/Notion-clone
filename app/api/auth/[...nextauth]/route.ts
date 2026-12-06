@@ -17,11 +17,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ nextauth: s
 export async function POST(req: NextRequest, ctx: { params: Promise<{ nextauth: string[] }> }) {
   // Apply rate limiting only to the sign-in endpoint to block credential stuffing
   const url = new URL(req.url)
-  if (url.pathname.endsWith('/callback/credentials') || url.pathname.endsWith('/signin')) {
+  if (url.pathname.endsWith('/callback/credentials') || url.pathname.includes('/signin')) {
     const rl = await checkRateLimit(req, 'auth_login', { limit: 10, windowMs: 60_000 })
     if (!rl.success) {
       return NextResponse.json(
-        { error: 'Too many login attempts. Please wait a minute and try again.' },
+        {
+          error: 'Too many login attempts. Please wait a minute and try again.',
+          // Provide a valid URL so next-auth/react signIn(..., { redirect: false }) does not throw TypeError
+          url: `${url.origin}/login?error=TooManyRequests`,
+        },
         { status: 429 }
       )
     }

@@ -113,18 +113,21 @@ export const BlockItem = memo(function BlockItem({
   registerRef,
 }: BlockProps) {
   const elRef = useRef<HTMLElement | null>(null);
+  const prevTypeRef = useRef(item.type);
   const [toggleOpen, setToggleOpen] = useState(false);
   const [showCalloutPicker, setShowCalloutPicker] = useState(false);
 
-  // Synchronize contentEditable text safely without clobbering live typing or caret
+  // Synchronize contentEditable text on blur/initial mount or programmatic block-type conversion
   useLayoutEffect(() => {
     const el = elRef.current;
     if (!el) return;
-    if (document.activeElement === el) return;
+    const typeConverted = prevTypeRef.current !== item.type;
+    prevTypeRef.current = item.type;
+    if (document.activeElement === el && !typeConverted) return;
     if (el.innerText !== (item.text || "")) {
       el.innerText = item.text || "";
     }
-  }, [item.text]);
+  }, [item.text, item.type]);
 
   useEffect(() => {
     if (isFocused) elRef.current?.focus();

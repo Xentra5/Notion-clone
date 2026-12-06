@@ -96,6 +96,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Order does not belong to the authenticated user." }, { status: 403 });
     }
 
+    if (orderData.status !== "paid") {
+      return NextResponse.json({ error: "Payment order has not been paid." }, { status: 400 });
+    }
+
     const notePlan = orderData?.notes?.plan;
     if (notePlan !== "pro" && notePlan !== "ultimate") {
       return NextResponse.json({ error: "Invalid plan on payment order." }, { status: 400 });

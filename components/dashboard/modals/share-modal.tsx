@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { X, Globe, Copy, Check, Trash2, Users, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { workspaceStore } from "@/store/workspace-store";
 
 type CollaboratorRole = "full" | "edit" | "comment" | "view";
 type CollaboratorStatus = "pending" | "accepted" | "declined";
@@ -47,7 +48,7 @@ export function ShareModal({
 
   const publicUrl =
     typeof window !== "undefined"
-      ? `${window.location.origin}/share/${pageId ?? "demo"}`
+      ? `${window.location.origin}/dashboard/${pageId ?? ""}`
       : "";
 
   // ── Load collaborators from API ───────────────────────────────────────────
@@ -59,6 +60,9 @@ export function ShareModal({
       if (!res.ok) throw new Error("Failed to load");
       const data = await res.json();
       setCollaborators(data.collaborators ?? []);
+      if (typeof data.isPublic === "boolean") {
+        setIsPublic(data.isPublic);
+      }
     } catch {
       // Silent fail — keep previous state
     } finally {
@@ -151,11 +155,13 @@ export function ShareModal({
     setIsTogglingPublic(true);
     setIsPublic(nextState);
     try {
-      await fetch(`/api/pages/${pageId}/share`, {
+      const res = await fetch(`/api/pages/${pageId}/share`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isPublic: nextState }),
       });
+      if (!res.ok) throw new Error("Failed to update sharing settings");
+      workspaceStore.getState().setActivePage({ permission: nextState ? "Public" : "Private" });
       toast.success(nextState ? "Public link enabled" : "Public link disabled");
     } catch {
       setIsPublic(!nextState); // revert

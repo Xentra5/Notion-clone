@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import AgentMemory from "@/lib/models/agent-memory";
+import { checkInputGuardrails } from "@/lib/ai-guardrails";
 
 // GET /api/ai/agent/memory — get user's persistent memories
 export async function GET(request: NextRequest) {
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest) {
     }
 
     await connectToDatabase();
-    const memories = await AgentMemory.find({ userId: session.user.email })
+    const memories = await AgentMemory.find({ userId: session.user.email.toLowerCase() })
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -46,9 +47,17 @@ export async function POST(request: NextRequest) {
     const MAX_MEMORY_LEN = 2000;
     const safeContent = content.trim().slice(0, MAX_MEMORY_LEN);
 
+    const guardCheck = checkInputGuardrails(safeContent);
+    if (!guardCheck.allowed) {
+      return NextResponse.json(
+        { error: guardCheck.safeRefusal || "Memory content violates safety policy." },
+        { status: 400 }
+      );
+    }
+
     await connectToDatabase();
     const memory = await AgentMemory.create({
-      userId: session.user.email,
+      userId: session.user.email.toLowerCase(),
       content: safeContent,
       category: category || "general",
       importance:
@@ -82,7 +91,7 @@ export async function DELETE(request: NextRequest) {
     }
 
     await connectToDatabase();
-    const result = await AgentMemory.deleteOne({ _id: id, userId: session.user.email });
+    const result = await AgentMemory.deleteOne({ _id: id, userId: session.user.email.toLowerCase() });
 
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: "Memory not found" }, { status: 404 });

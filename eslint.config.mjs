@@ -10,6 +10,7 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "rag_service/**",
+    ".venv/**",
     "public/**",
     "scripts/**",
   ]),

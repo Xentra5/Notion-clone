@@ -25,10 +25,17 @@ export function SearchModal({ isOpen, onClose, onSelectPage }: SearchModalProps)
   const [titleOnly, setTitleOnly] = useState(false);
   const [pages, setPages] = useState<Page[]>([]);
   const [loading, setLoading] = useState(false);
+  const [selectedIdx, setSelectedIdx] = useState(0);
 
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setLoading(true);
+        setSelectedIdx(0);
+      }
+    });
     getPages()
       .then((data) => { if (!cancelled) setPages(data); })
       .catch((err) => console.error("Error fetching pages for search:", err))
@@ -60,6 +67,31 @@ export function SearchModal({ isOpen, onClose, onSelectPage }: SearchModalProps)
     return titleMatch || blockTextMatch;
   });
 
+  function openSearchPage(page: Page, inNewTab = false) {
+    if (inNewTab && typeof window !== "undefined") {
+      window.open(`/dashboard/${page._id}`, "_blank", "noopener,noreferrer");
+      return;
+    }
+    onSelectPage(page.title);
+    onClose();
+    router.push(`/dashboard/${page._id}`);
+  }
+
+  function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (filteredPages.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setSelectedIdx((i) => Math.min(i + 1, filteredPages.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setSelectedIdx((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = filteredPages[selectedIdx] ?? filteredPages[0];
+      if (target) openSearchPage(target, e.ctrlKey || e.metaKey);
+    }
+  }
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-[2px] p-4 animate-in fade-in duration-150"
@@ -76,8 +108,12 @@ export function SearchModal({ isOpen, onClose, onSelectPage }: SearchModalProps)
             type="text"
             autoFocus
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search or ask a question in Workspace..."
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setSelectedIdx(0);
+            }}
+            onKeyDown={handleInputKeyDown}
+            placeholder="Search workspace pages..."
             className="flex-1 bg-transparent text-sm text-[#e5e5e5] placeholder:text-[#666666] outline-none font-normal"
           />
           <button
@@ -134,15 +170,14 @@ export function SearchModal({ isOpen, onClose, onSelectPage }: SearchModalProps)
                 Workspace Pages ({filteredPages.length})
               </div>
               <div className="mt-1 space-y-0.5">
-                {filteredPages.map((page) => (
+                {filteredPages.map((page, idx) => (
                   <button
                     key={page._id}
-                    onClick={() => {
-                      onSelectPage(page.title);
-                      onClose();
-                      router.push(`/dashboard/${page._id}`);
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left hover:bg-[#292929] transition group"
+                    onClick={(e) => openSearchPage(page, e.ctrlKey || e.metaKey)}
+                    onMouseEnter={() => setSelectedIdx(idx)}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition group ${
+                      idx === selectedIdx ? "bg-[#292929] text-white" : "hover:bg-[#292929]"
+                    }`}
                   >
                     <PageIcon icon={page.icon} className="w-5 h-5 text-base shrink-0" />
                     <div className="flex items-center gap-1.5 min-w-0 flex-1 truncate">

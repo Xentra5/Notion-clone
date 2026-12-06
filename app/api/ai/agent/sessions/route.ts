@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
     const sessions = await AgentSession.find(
-      { userId: session.user.email },
+      { userId: session.user.email.toLowerCase() },
       { title: 1, personaId: 1, lastMessageAt: 1, createdAt: 1, updatedAt: 1 }
     )
       .sort({ updatedAt: -1 })
@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
 
     await connectToDatabase();
     const newSession = await AgentSession.create({
-      userId: session.user.email,
+      userId: session.user.email.toLowerCase(),
       title: (title || "New Chat").trim(),
       personaId: personaId || "project_hr",
       messages: [],

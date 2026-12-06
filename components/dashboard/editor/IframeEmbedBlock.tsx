@@ -183,68 +183,68 @@ interface IframeEmbedBlockProps {
 }
 
 export function IframeEmbedBlock({ url: initialUrl, onUpdateUrl }: IframeEmbedBlockProps) {
+  function resolveEmbedState(targetUrl: string): {
+    embedUrl: string | null;
+    provider: EmbedProvider;
+    error: string | null;
+    normalized: string;
+  } {
+    let normalized = targetUrl.trim();
+    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) {
+      normalized = "https://" + normalized;
+    }
+    try {
+      const parsed = new URL(normalized);
+      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+        return { embedUrl: null, provider: "generic", error: "Only http and https embed URLs are supported.", normalized };
+      }
+      if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
+        return { embedUrl: null, provider: "generic", error: "Embedding same-origin URLs is not permitted.", normalized };
+      }
+      const det = detectProvider(parsed.toString());
+      const meta = EMBED_META[det];
+      const transformed = meta.transform(parsed.toString());
+      if (!transformed) {
+        return {
+          embedUrl: null,
+          provider: det,
+          error: `Could not convert this ${meta.label} URL to an embed. Try copying the share link.`,
+          normalized,
+        };
+      }
+      return { embedUrl: transformed, provider: det, error: null, normalized };
+    } catch {
+      return { embedUrl: null, provider: "generic", error: "Invalid embed URL.", normalized };
+    }
+  }
+
+  const initialResolved = initialUrl ? resolveEmbedState(initialUrl) : null;
   const [inputUrl, setInputUrl] = useState(initialUrl || "");
-  const [embedUrl, setEmbedUrl] = useState<string | null>(null);
-  const [provider, setProvider] = useState<EmbedProvider>("generic");
-  const [error, setError] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [embedUrl, setEmbedUrl] = useState<string | null>(initialResolved?.embedUrl ?? null);
+  const [provider, setProvider] = useState<EmbedProvider>(initialResolved?.provider ?? "generic");
+  const [error, setError] = useState<string | null>(initialResolved?.error ?? null);
+  const [isLoading, setIsLoading] = useState(Boolean(initialResolved?.embedUrl));
   const [height, setHeight] = useState(420);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
-  // Initialize from saved URL
-  useState(() => {
-    if (initialUrl) {
-      handleEmbed(initialUrl);
-    }
-  });
-
   function handleEmbed(url?: string) {
-    const target = url || inputUrl.trim();
+    const target = (url || inputUrl).trim();
     if (!target) return;
 
-    let normalized = target;
-    if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(normalized)) {
-      normalized = "https://" + normalized;
-    }
-
-    let parsed: URL;
-    try {
-      parsed = new URL(normalized);
-      if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-        setError("Only http and https embed URLs are supported.");
-        setIsLoading(false);
-        return;
-      }
-      if (typeof window !== "undefined" && parsed.origin === window.location.origin) {
-        setError("Embedding same-origin URLs is not permitted.");
-        setIsLoading(false);
-        return;
-      }
-    } catch {
-      setError("Invalid embed URL.");
+    const resolved = resolveEmbedState(target);
+    setProvider(resolved.provider);
+    setError(resolved.error);
+    if (!resolved.embedUrl) {
       setIsLoading(false);
       return;
     }
 
-    const det = detectProvider(parsed.toString());
-    const meta = EMBED_META[det];
-    const transformed = meta.transform(parsed.toString());
-
-    setProvider(det);
     setIsLoading(true);
-    setError(null);
-
-    if (!transformed) {
-      setError(`Could not convert this ${meta.label} URL to an embed. Try copying the share link.`);
-      setIsLoading(false);
-      return;
-    }
-
-    setEmbedUrl(transformed);
-    setInputUrl(normalized);
-    onUpdateUrl?.(normalized);
+    setEmbedUrl(resolved.embedUrl);
+    setInputUrl(resolved.normalized);
+    onUpdateUrl?.(resolved.normalized);
   }
 
   const handleRemove = () => {

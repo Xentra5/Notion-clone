@@ -519,7 +519,7 @@ export function NotionAiPanel({
     return () => { cancelled = true; };
   }, [isOpen, currentPageId]);
 
-  // Listen for trigger-ai-command / open-ai-summary events from Editor or keyboard shortcuts
+  // Listen for trigger-ai-command events; open-ai-summary only opens the panel (handled in layout)
   useEffect(() => {
     const handleTriggerAi = (e: Event) => {
       const detail = (e as CustomEvent<{ prompt?: string }>).detail;
@@ -527,12 +527,14 @@ export function NotionAiPanel({
       handleSend(prompt);
     };
     window.addEventListener("trigger-ai-command", handleTriggerAi);
-    window.addEventListener("open-ai-summary", handleTriggerAi);
     return () => {
       window.removeEventListener("trigger-ai-command", handleTriggerAi);
-      window.removeEventListener("open-ai-summary", handleTriggerAi);
     };
   }, [currentPageId, currentPageTitle, isLimitReached]);
+
+  useEffect(() => {
+    setContextTag(currentPageTitle || null);
+  }, [currentPageTitle]);
 
   async function saveChat(nextMessages: ChatMessage[]) {
     await fetch("/api/ai/chat", {

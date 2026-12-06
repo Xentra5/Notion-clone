@@ -17,6 +17,8 @@ export function TrashModal({ isOpen, onClose }: { isOpen: boolean; onClose: () =
     setLoading(true);
     try {
       setPages(await getTrashPages());
+    } catch {
+      toast.error("Failed to load trash");
     } finally {
       setLoading(false);
     }

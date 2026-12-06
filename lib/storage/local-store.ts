@@ -240,6 +240,32 @@ class LocalStoreEngine {
   // Optimistic Write & Cache Operations
   // ───────────────────────────────────────────────────────────────────────────
 
+  private syncListCache(transform: (pages: Page[]) => Page[]): void {
+    const memList = this.memoryMeta.get("pages_list") as Page[] | undefined;
+    if (Array.isArray(memList)) {
+      this.memoryMeta.set("pages_list", transform(memList));
+    }
+
+    void this.openDatabase().then((db) => {
+      if (!db) return;
+      try {
+        const tx = db.transaction(STORE_META, "readwrite");
+        const metaStore = tx.objectStore(STORE_META);
+        const req = metaStore.get("pages_list");
+        req.onsuccess = () => {
+          const result = req.result as { key: string; data: Page[]; timestamp: number } | undefined;
+          if (result && Array.isArray(result.data)) {
+            const nextList = transform(result.data);
+            this.memoryMeta.set("pages_list", nextList);
+            metaStore.put({ key: "pages_list", data: nextList, timestamp: Date.now() });
+          }
+        };
+      } catch {
+        // Ignore IndexedDB errors
+      }
+    });
+  }
+
   public async setPageLocal(page: Page): Promise<void> {
     this.memoryPages.set(page._id, page);
 
@@ -253,6 +279,14 @@ class LocalStoreEngine {
         console.warn("Failed to write page to IndexedDB:", err);
       }
     }
+
+    this.syncListCache((pages) => {
+      const idx = pages.findIndex((p) => p._id === page._id);
+      if (idx === -1) return [page, ...pages];
+      const next = [...pages];
+      next[idx] = { ...next[idx], ...page };
+      return next;
+    });
 
     this.broadcast({ type: "page_updated", pageId: page._id, data: page });
   }
@@ -296,6 +330,8 @@ class LocalStoreEngine {
         console.warn("Failed to delete page from IndexedDB:", err);
       }
     }
+
+    this.syncListCache((pages) => pages.filter((p) => p._id !== id));
 
     this.broadcast({ type: "page_deleted", pageId: id });
   }
@@ -411,7 +447,7 @@ class LocalStoreEngine {
             res = await fetch(`/api/pages/${targetPageId}`, { method: "DELETE" });
           }
 
-          if (res && !res.ok && res.status >= 500) {
+          if (res && !res.ok && (res.status >= 500 || res.status === 401 || res.status === 429)) {
             throw new Error(`HTTP ${res.status}`);
           }
 

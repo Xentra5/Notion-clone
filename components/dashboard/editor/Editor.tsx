@@ -91,7 +91,16 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
   useEffect(() => {
     const handleSelectionChange = () => {
       const sel = window.getSelection();
-      if (!sel || sel.isCollapsed || !sel.rangeCount) {
+      const container = document.getElementById("editor-page-container");
+      if (!sel || sel.isCollapsed || !sel.rangeCount || !container) {
+        setSelectedText("");
+        setSelectionRect(null);
+        return;
+      }
+      const anchorInEditor = sel.anchorNode ? container.contains(sel.anchorNode) : false;
+      if (!anchorInEditor) {
+        setSelectedText("");
+        setSelectionRect(null);
         return;
       }
       const text = sel.toString().trim();
@@ -102,11 +111,14 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
           if (rect && (rect.width > 0 || rect.height > 0)) {
             setSelectedText(text);
             setSelectionRect(rect);
+            return;
           }
         } catch {
           // ignore selection errors
         }
       }
+      setSelectedText("");
+      setSelectionRect(null);
     };
 
     document.addEventListener("selectionchange", handleSelectionChange);
@@ -373,20 +385,31 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     });
   }, [broadcastBlockFocus]);
 
+  const subPageRenameTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
   const updateText = useCallback((id: string, text: string) => {
     markDirty();
+    const currentBlock = itemsRef.current.find((b) => b.id === id);
+    if (currentBlock && (currentBlock.type === "page" || currentBlock.type === "link_to_page") && currentBlock.subPageId) {
+      const subId = currentBlock.subPageId;
+      const existingTimer = subPageRenameTimersRef.current.get(subId);
+      if (existingTimer) clearTimeout(existingTimer);
+      subPageRenameTimersRef.current.set(
+        subId,
+        setTimeout(() => {
+          subPageRenameTimersRef.current.delete(subId);
+          updatePage(subId, { title: text.trim() || "Untitled" })
+            .then((updated) => {
+              window.dispatchEvent(new CustomEvent("page-updated", { detail: updated }));
+            })
+            .catch(() => {});
+        }, 300)
+      );
+    }
+
     setItems((prev) => {
       const block = prev.find((b) => b.id === id);
       if (!block) return prev;
-
-      // Handle sub-page title sync
-      if ((block.type === "page" || block.type === "link_to_page") && block.subPageId) {
-        updatePage(block.subPageId, { title: text.trim() || "Untitled" })
-          .then((updated) => {
-            window.dispatchEvent(new CustomEvent("page-updated", { detail: updated }));
-          })
-          .catch(() => {});
-      }
 
       // Auto-formatting markdown shortcuts when typing in a paragraph block
       if (block.type === "paragraph" || !block.type) {
@@ -561,13 +584,13 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     try {
       await deletePage(subPageId);
       toast.success("Sub-page deleted");
-      setItems((prev) => prev.filter((b) => b.subPageId !== subPageId));
+      commitItems((prev) => prev.filter((b) => b.subPageId !== subPageId));
       window.dispatchEvent(new CustomEvent("page-deleted", { detail: { pageId: subPageId } }));
     } catch (err) {
       console.error("Failed to delete sub-page:", err);
       toast.error("Failed to delete sub-page");
     }
-  }, []);
+  }, [commitItems]);
 
   // Precomputed O(N) sequence number map for numbered lists
   const seqNumbers = useMemo(() => {
@@ -838,10 +861,17 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       if (e.key === "Delete" && atEnd && idx < itemsSnap.length - 1) {
         e.preventDefault();
         const next = itemsSnap[idx + 1];
+        const mergedText = text + next.text;
         commitItems((prev) => prev.filter((b) => b.id !== next.id).map((b) =>
-          b.id === id ? { ...b, text: text + next.text } : b
+          b.id === id ? { ...b, text: mergedText } : b
         ));
-        setTimeout(() => focusBlock(id), 0);
+        setTimeout(() => {
+          const domEl = blockRefs.current.get(id);
+          if (domEl && domEl.innerText !== mergedText) {
+            domEl.innerText = mergedText;
+          }
+          focusBlock(id);
+        }, 0);
         return;
       }
 
@@ -1209,15 +1239,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                           type="button"
                           onClick={async (e) => {
                             e.stopPropagation();
-                            try {
-                              await deletePage(child._id);
-                              toast.success("Sub-page deleted");
-                              setItems((prev) => prev.filter((b) => b.subPageId !== child._id));
-                              window.dispatchEvent(new CustomEvent("page-deleted", { detail: { pageId: child._id } }));
-                            } catch (err) {
-                              console.error("Failed to delete sub-page:", err);
-                              toast.error("Failed to delete sub-page");
-                            }
+                            await handleDeleteSubPage(child._id);
                           }}
                           title="Delete sub-page"
                           className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-red-500/10 text-foreground/40 hover:text-red-500 transition shrink-0 ml-1"

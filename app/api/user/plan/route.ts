@@ -49,7 +49,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const { action } = await request.json();
+    const body = (await request.json().catch(() => null)) as { action?: unknown } | null;
+    const action = body?.action;
+    if (typeof action !== "string" || !action) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     await connectToDatabase();
 
     const user = await User.findOne({ email: session.user.email.toLowerCase() });

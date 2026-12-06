@@ -15,7 +15,8 @@ export default function InviteAcceptClient() {
   const [status, setStatus] = useState<Status>("loading");
   const [errorType, setErrorType] = useState<string>("");
   const [pageName, setPageName] = useState<string>("");
-  const acceptedRef = useRef(false);
+  const acceptedTokenRef = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const token = searchParams.get("token");
@@ -58,10 +59,10 @@ export default function InviteAcceptClient() {
       return;
     }
 
-    if (acceptedRef.current) return;
-    acceptedRef.current = true;
+    if (acceptedTokenRef.current === token) return;
+    acceptedTokenRef.current = token;
 
-    let timer: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
     void (async () => {
       try {
         const res = await fetch("/api/invite/accept", {
@@ -75,6 +76,8 @@ export default function InviteAcceptClient() {
           pageTitle?: string;
           error?: string;
         };
+
+        if (cancelled) return;
 
         if (!res.ok) {
           setErrorType(data.error || "server_error");
@@ -93,15 +96,21 @@ export default function InviteAcceptClient() {
         }
 
         const target = data.pageId ? `/dashboard/${data.pageId}` : "/dashboard";
-        timer = setTimeout(() => router.push(target), 2000);
+        timerRef.current = setTimeout(() => router.push(target), 2000);
       } catch {
+        if (cancelled) return;
         setErrorType("server_error");
         setStatus("error");
       }
     })();
 
     return () => {
-      if (timer) clearTimeout(timer);
+      cancelled = true;
+      acceptedTokenRef.current = null;
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
     };
   }, [searchParams, router, authStatus]);
 

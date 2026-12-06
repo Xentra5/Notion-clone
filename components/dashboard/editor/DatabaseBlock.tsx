@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { LayoutGrid, Calendar, Table as TableIcon } from "lucide-react";
-import { KanbanBoard } from "./KanbanBoard";
+import { KanbanBoard, DEFAULT_COLUMNS } from "./KanbanBoard";
 import { TimelineView } from "./TimelineView";
 import { TableView } from "./TableView";
 import type { KanbanColumn } from "@/hooks/use-pages";
@@ -17,6 +17,7 @@ type ViewMode = "kanban" | "timeline" | "table";
 
 export function DatabaseBlock({ blockId, columns, onColumnsChange }: DatabaseBlockProps) {
   const [viewMode, setViewMode] = useState<ViewMode>("kanban");
+  const effectiveColumns = columns && columns.length > 0 ? columns : DEFAULT_COLUMNS;
 
   return (
     <div className="my-3 space-y-2">
@@ -64,13 +65,13 @@ export function DatabaseBlock({ blockId, columns, onColumnsChange }: DatabaseBlo
 
       {/* Render Selected View */}
       {viewMode === "kanban" && (
-        <KanbanBoard blockId={blockId} columns={columns} onColumnsChange={onColumnsChange} />
+        <KanbanBoard blockId={blockId} columns={effectiveColumns} onColumnsChange={onColumnsChange} />
       )}
       {viewMode === "timeline" && (
-        <TimelineView blockId={blockId} columns={columns} onColumnsChange={onColumnsChange} />
+        <TimelineView blockId={blockId} columns={effectiveColumns} onColumnsChange={onColumnsChange} />
       )}
       {viewMode === "table" && (
-        <TableView blockId={blockId} columns={columns} onColumnsChange={onColumnsChange} />
+        <TableView blockId={blockId} columns={effectiveColumns} onColumnsChange={onColumnsChange} />
       )}
     </div>
   );

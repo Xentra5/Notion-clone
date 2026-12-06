@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Page, { resolveAncestors } from "@/lib/models/page";
-import { checkPageAccess } from "@/lib/page-access";
+import { checkPageAccess, invalidateSharedPageCaches } from "@/lib/page-access";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
 
@@ -237,6 +237,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           };
         });
         await Page.bulkWrite(ops);
+        for (const d of descendants) {
+          serverCache.invalidate(`page:doc:${d._id.toString()}:${ownerEmail}`);
+        }
       }
     }
 
@@ -270,6 +273,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     serverCache.invalidate(`pages:trash:${ownerEmail}`);
     serverCache.invalidatePrefix(`pages:workspace:${ownerEmail}`);
     serverCache.invalidatePrefix(`ai:res:${ownerEmail}`);
+    void invalidateSharedPageCaches(id);
 
     return NextResponse.json({ page });
   } catch (error) {
@@ -334,6 +338,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     serverCache.invalidate(`pages:trash:${userEmail}`);
     serverCache.invalidatePrefix(`pages:workspace:${userEmail}`);
     serverCache.invalidatePrefix(`ai:res:${userEmail}`);
+    void invalidateSharedPageCaches(targetIds);
 
     return NextResponse.json({ success: true, permanent: isPermanent, deletedCount: targetIds.length });
   } catch (error) {

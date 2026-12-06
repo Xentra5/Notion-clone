@@ -4,6 +4,13 @@ import { connectToDatabase } from "@/lib/mongodb";
 import User from "@/lib/models/user";
 import { serverCache, hashQuery } from "@/lib/cache";
 import { checkRateLimit } from "@/lib/ratelimit";
+import {
+  buildWorkspaceSystemInstruction,
+  checkInputGuardrails,
+  GEMINI_SAFETY_SETTINGS,
+  sanitizeUntrustedText,
+  scanAndRedactOutput,
+} from "@/lib/ai-guardrails";
 
 const RAG_SERVICE_URL = process.env.RAG_SERVICE_URL || "http://localhost:8000";
 /**
@@ -27,6 +34,36 @@ export async function POST(request: NextRequest) {
   }
 
   const userEmail = session.user.email.toLowerCase();
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body.transcript !== "string" || !body.transcript.trim()) {
+    return NextResponse.json({ error: "Missing transcript" }, { status: 400 });
+  }
+
+  const { title = "Meeting" } = body as { transcript: string; title?: string };
+  // Cap transcript length to prevent prompt-flooding / cost attacks
+  const MAX_TRANSCRIPT_LEN = 50_000;
+  const transcript = (body.transcript as string).slice(0, MAX_TRANSCRIPT_LEN);
+  const safeTitle = sanitizeUntrustedText(String(title || "Meeting"), 200);
+  const safeTranscript = sanitizeUntrustedText(transcript, MAX_TRANSCRIPT_LEN);
+
+  const guardCheck = checkInputGuardrails(`${safeTitle}\n${safeTranscript.slice(0, 2000)}`);
+  if (!guardCheck.allowed) {
+    return NextResponse.json({
+      summary: guardCheck.safeRefusal || "Request blocked by workspace safety policy.",
+      keyDecisions: [],
+      actionItems: [],
+      topics: [],
+      blocked: true,
+    });
+  }
+  const meetingCacheKey = `ai:meeting:${hashQuery(`${userEmail}:${title}:${transcript}`)}`;
+
+  // 1. Check in-memory cache BEFORE charging free quota
+  const cachedSummary = serverCache.get(meetingCacheKey);
+  if (cachedSummary) {
+    return NextResponse.json(cachedSummary);
+  }
+
   await connectToDatabase();
   const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
   if (userDoc && userDoc.plan === "free") {
@@ -44,23 +81,6 @@ export async function POST(request: NextRequest) {
         { status: 403 }
       );
     }
-  }
-
-  const body = await request.json().catch(() => null);
-  if (!body || typeof body.transcript !== "string") {
-    return NextResponse.json({ error: "Missing transcript" }, { status: 400 });
-  }
-
-  const { title = "Meeting" } = body as { transcript: string; title?: string };
-  // Cap transcript length to prevent prompt-flooding / cost attacks
-  const MAX_TRANSCRIPT_LEN = 50_000;
-  const transcript = (body.transcript as string).slice(0, MAX_TRANSCRIPT_LEN);
-  const meetingCacheKey = `ai:meeting:${hashQuery(`${session.user.email}:${title}:${transcript}`)}`;
-
-  // 1. Check in-memory cache
-  const cachedSummary = serverCache.get(meetingCacheKey);
-  if (cachedSummary) {
-    return NextResponse.json(cachedSummary);
   }
 
   // ── Try FastAPI RAG service first — it reads GEMINI_API_KEY from its own env ──
@@ -97,21 +117,19 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const SYSTEM = `You are an expert meeting note-taker. Given the raw transcript of a meeting, output EXACTLY the following JSON structure (no markdown, no code fences, just raw JSON):
+    const prompt = `Output EXACTLY this JSON schema (raw JSON only, no markdown fences):
 {
   "summary": "<2-4 sentence plain-english summary of the full meeting>",
   "keyDecisions": ["<decision 1>", "<decision 2>"],
   "actionItems": ["<action item 1>", "<action item 2>"],
   "topics": ["<topic 1>", "<topic 2>", "<topic 3>"]
 }
-Rules:
-- summary: concise, describe what was discussed and concluded.
-- keyDecisions: concrete decisions made. Max 5.
-- actionItems: tasks someone needs to do. Max 6.
-- topics: short keyword labels for subjects. Max 6.
-- ONLY output valid JSON.`;
+Rules: max 5 keyDecisions, max 6 actionItems, max 6 topics. Use ONLY facts from <meeting_transcript>.
 
-    const prompt = `${SYSTEM}\n\nMeeting Title: ${title}\n\nFull Transcript:\n${transcript}`;
+Meeting Title: ${safeTitle}
+<meeting_transcript>
+${safeTranscript}
+</meeting_transcript>`;
     const cleanKey = GEMINI_API_KEY.replace(/^["']|["']$/g, "").trim();
     const model = "gemini-2.5-flash";
 
@@ -121,7 +139,9 @@ Rules:
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          systemInstruction: { parts: [{ text: buildWorkspaceSystemInstruction("meeting") }] },
           contents: [{ parts: [{ text: prompt }] }],
+          safetySettings: GEMINI_SAFETY_SETTINGS,
           generationConfig: { temperature: 0.2 },
         }),
       }
@@ -137,12 +157,10 @@ Rules:
     let raw = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
 
     // Strip markdown fences if model added them
-    if (raw.startsWith("```")) {
-      raw = raw.split("```")[1];
-      if (raw.startsWith("json")) raw = raw.slice(4);
-      raw = raw.trim();
+    const fenceMatch = /```(?:json)?\s*([\s\S]*?)```/.exec(raw);
+    if (fenceMatch) {
+      raw = fenceMatch[1].trim();
     }
-    if (raw.endsWith("```")) raw = raw.slice(0, -3).trim();
 
     const parsed = JSON.parse(raw) as {
       summary?: string;
@@ -151,10 +169,10 @@ Rules:
       topics?: string[];
     };
     const result = {
-      summary: parsed.summary ?? "",
-      keyDecisions: parsed.keyDecisions ?? [],
-      actionItems: parsed.actionItems ?? [],
-      topics: parsed.topics ?? [],
+      summary: scanAndRedactOutput(parsed.summary ?? "").text,
+      keyDecisions: (parsed.keyDecisions ?? []).map((item) => scanAndRedactOutput(item).text),
+      actionItems: (parsed.actionItems ?? []).map((item) => scanAndRedactOutput(item).text),
+      topics: (parsed.topics ?? []).map((item) => scanAndRedactOutput(item).text),
     };
     serverCache.set(meetingCacheKey, result, 600);
     return NextResponse.json(result);

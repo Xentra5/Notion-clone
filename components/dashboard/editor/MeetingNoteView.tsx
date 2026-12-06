@@ -148,6 +148,7 @@ export function MeetingNoteView({ currentTitle, pageId, initialBlocks, onTitleCh
 
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const recognitionRef = useRef<ISpeechRecognitionInstance | null>(null);
+  const isRecordingRef = useRef(false);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const titleTimerRef = useRef<NodeJS.Timeout | null>(null);
   // Keep a live ref to the transcript lines so we can read them at stop-time without stale closure
@@ -196,6 +197,19 @@ export function MeetingNoteView({ currentTitle, pageId, initialBlocks, onTitleCh
     }
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [isRecording]);
+
+  // Clean up microphone stream & recognition if component unmounts mid-recording
+  useEffect(() => {
+    return () => {
+      isRecordingRef.current = false;
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      mediaStreamRef.current?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
 
   // Mute / unmute: pause or resume the microphone tracks
   useEffect(() => {
@@ -267,6 +281,7 @@ export function MeetingNoteView({ currentTitle, pageId, initialBlocks, onTitleCh
           "Speech recognition is not supported in this browser. Use Chrome or Edge for real-time transcription."
         );
         setTranscripts(["⚠️ Speech recognition unavailable — recording audio only. Type notes below manually."]);
+        isRecordingRef.current = true;
         setIsRecording(true);
         return;
       }
@@ -295,22 +310,25 @@ export function MeetingNoteView({ currentTitle, pageId, initialBlocks, onTitleCh
       };
 
       recog.onend = () => {
-        if (isRecording) {
+        if (isRecordingRef.current) {
           try { recog.start(); } catch { /* already stopped */ }
         }
       };
 
+      isRecordingRef.current = true;
       recog.start();
       setTranscripts(["🔴 Recording started — speak clearly and your words will appear here."]);
       setIsRecording(true);
     } catch {
+      isRecordingRef.current = false;
       setRecordingError(
         "Microphone access was blocked. Please allow microphone access in your browser and try again."
       );
     }
-  }, [isRecording]);
+  }, []);
 
   const stopRecording = useCallback(async () => {
+    isRecordingRef.current = false;
     setIsRecording(false);
 
     // Stop speech recognition

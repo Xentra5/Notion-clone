@@ -21,10 +21,11 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const token = searchParams.get("token");
 
-  const baseUrl =
+  const baseUrl = (
     process.env.NEXTAUTH_URL ??
     process.env.NEXT_PUBLIC_APP_URL ??
-    "http://localhost:3000";
+    "http://localhost:3000"
+  ).replace(/\/+$/, "");
 
   if (!token) {
     return NextResponse.redirect(`${baseUrl}/invite/accept?error=missing_token`);

@@ -207,7 +207,7 @@ export class MemoryCache {
 
   private async setL2Async<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
     try {
-      const payload = typeof value === "string" ? value : JSON.stringify(value);
+      const payload = JSON.stringify(value);
       await this.callL2(["SET", `notion:${key}`, payload, "EX", String(ttlSeconds)]);
       this.l2Sets++;
     } catch {
@@ -242,8 +242,20 @@ export class MemoryCache {
             parsed = l2Raw as unknown as T;
           }
 
-          // Warm L1 for subsequent sub-ms reads
-          this.set(key, parsed, this.defaultTtlSeconds);
+          // Warm L1 only for subsequent sub-ms reads (preserve L2's remaining TTL)
+          const now = Date.now();
+          if (this.store.size >= this.maxEntries && !this.store.has(key)) {
+            const oldestKey = this.store.keys().next().value;
+            if (oldestKey !== undefined) {
+              this.store.delete(oldestKey);
+              this.evictions++;
+            }
+          }
+          this.store.set(key, {
+            value: parsed,
+            expiresAt: now + this.defaultTtlSeconds * 1000,
+            createdAt: now,
+          });
           this.l2Hits++;
           return parsed;
         } else {
@@ -296,21 +308,29 @@ export class MemoryCache {
       }
     }
 
-    // Purge prefix from L2 if configured (via SCAN + DEL)
+    // Purge prefix from L2 if configured (loop SCAN until cursor "0")
     if (this.isL2Configured()) {
       void (async () => {
         try {
-          const scanRes = await this.callL2<[string, string[]]>([
-            "SCAN",
-            "0",
-            "MATCH",
-            `notion:${prefix}*`,
-            "COUNT",
-            "100",
-          ]);
-          if (scanRes && Array.isArray(scanRes[1]) && scanRes[1].length > 0) {
-            await this.callL2(["DEL", ...scanRes[1]]);
-          }
+          let cursor = "0";
+          let iterations = 0;
+          do {
+            const scanRes = await this.callL2<[string, string[]]>([
+              "SCAN",
+              cursor,
+              "MATCH",
+              `notion:${prefix}*`,
+              "COUNT",
+              "100",
+            ]);
+            if (!scanRes || !Array.isArray(scanRes)) break;
+            cursor = String(scanRes[0] ?? "0");
+            const keys = Array.isArray(scanRes[1]) ? scanRes[1] : [];
+            if (keys.length > 0) {
+              await this.callL2(["DEL", ...keys]);
+            }
+            iterations++;
+          } while (cursor !== "0" && iterations < 50);
         } catch {
           // Graceful ignore
         }

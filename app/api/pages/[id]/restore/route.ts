@@ -5,6 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import Page from "@/lib/models/page";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
+import { invalidateSharedPageCaches } from "@/lib/page-access";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -93,6 +94,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     serverCache.invalidate(`pages:trash:${userEmail}`);
     serverCache.invalidatePrefix(`pages:workspace:${userEmail}`);
     serverCache.invalidatePrefix(`ai:res:${userEmail}`);
+    void invalidateSharedPageCaches(allRestoredPages.map((p) => p._id.toString()));
 
     return NextResponse.json({ page, restoredCount: allRestoredPages.length });
   } catch (error) {

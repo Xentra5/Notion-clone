@@ -12,7 +12,7 @@ export async function GET(request: NextRequest) {
     }
 
     await connectToDatabase();
-    const events = await CalendarEvent.find({ userId: session.user.email })
+    const events = await CalendarEvent.find({ userId: session.user.email.toLowerCase() })
       .sort({ date: 1, startTime: 1 })
       .lean();
 
@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
 
     await connectToDatabase();
     const event = await CalendarEvent.create({
-      userId: session.user.email,
+      userId: session.user.email.toLowerCase(),
       title: title.trim(),
       date: date.trim(),
       startTime: startTime || "",

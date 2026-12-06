@@ -89,9 +89,25 @@ export function TopBar({ pageId }: TopBarProps) {
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [showCommentsPanel, setShowCommentsPanel] = useState(false);
 
   const [breadcrumbs, setBreadcrumbs] = useState<{ id: string; title: string }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/notifications")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { notifications?: Array<{ isRead?: boolean }> } | null) => {
+        if (!cancelled && data?.notifications) {
+          setUnreadCount(data.notifications.filter((n) => !n.isRead).length);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showNotifications]);
 
   useEffect(() => {
     queueMicrotask(() => setIsStarred(Boolean(activePage.isStarred)));
@@ -341,13 +357,14 @@ export function TopBar({ pageId }: TopBarProps) {
           <div className="relative">
             <button
               onClick={() => setShowNotifications(!showNotifications)}
-              className={`p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] transition relative ${
-                showNotifications ? "text-primary bg-primary/10" : "text-muted-foreground"
-              }`}
+              className={`p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] transition relative ${showNotifications ? "text-primary bg-primary/10" : "text-muted-foreground"
+                }`}
               title="Notifications & Activity"
             >
               <Bell className="h-3.5 w-3.5" />
-              <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-blue-500" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 h-1.5 w-1.5 rounded-full bg-blue-500" />
+              )}
             </button>
             <NotificationsPopover
               isOpen={showNotifications}
@@ -358,9 +375,8 @@ export function TopBar({ pageId }: TopBarProps) {
           {/* Comments Panel Button */}
           <button
             onClick={() => setShowCommentsPanel(!showCommentsPanel)}
-            className={`p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] transition ${
-              showCommentsPanel ? "text-primary bg-primary/10" : "text-muted-foreground"
-            }`}
+            className={`p-1.5 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] transition ${showCommentsPanel ? "text-primary bg-primary/10" : "text-muted-foreground"
+              }`}
             title="Comments & Mentions"
           >
             <MessageSquare className="h-3.5 w-3.5" />
@@ -419,9 +435,8 @@ export function TopBar({ pageId }: TopBarProps) {
             title={isStarred ? "Remove from Starred" : "Add to Starred"}
           >
             <Star
-              className={`h-3.5 w-3.5 transition-colors ${
-                isStarred ? "fill-amber-500 text-amber-500 font-bold" : ""
-              }`}
+              className={`h-3.5 w-3.5 transition-colors ${isStarred ? "fill-amber-500 text-amber-500 font-bold" : ""
+                }`}
             />
           </button>
 
@@ -486,11 +501,10 @@ export function TopBar({ pageId }: TopBarProps) {
           {/* Notion Agent Toggle Button */}
           <button
             onClick={toggleAi}
-            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition ml-1 ${
-              isAiOpen
-                ? "bg-white/15 border border-white/20 text-white"
-                : "hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300"
-            }`}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition ml-1 ${isAiOpen
+              ? "bg-white/15 border border-white/20 text-white"
+              : "hover:bg-neutral-200 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-300"
+              }`}
             title="Toggle Notion Agent Side Panel"
           >
             <AnimatedBotLogo size="xs" />

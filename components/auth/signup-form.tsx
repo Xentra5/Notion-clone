@@ -46,19 +46,22 @@ export default function SignupForm() {
         return;
       }
 
-      // Step 2: Auto-login after successful signup
-      const result = await signIn("credentials", {
-        email: email.trim(),
-        password,
-        redirect: false,
-      });
+      // Step 2: Auto-login after successful signup (account already exists now)
+      try {
+        const result = await signIn("credentials", {
+          email: email.trim(),
+          password,
+          redirect: false,
+        });
 
-      if (result?.error) {
-        // Fallback to manual login redirect if credentials auto-login returns an issue
+        if (result?.error) {
+          router.push("/login?signup=success");
+        } else {
+          router.push("/dashboard");
+          router.refresh();
+        }
+      } catch {
         router.push("/login?signup=success");
-      } else {
-        router.push("/dashboard");
-        router.refresh();
       }
     } catch {
       setMessage("We could not complete sign-up. Please try again.");

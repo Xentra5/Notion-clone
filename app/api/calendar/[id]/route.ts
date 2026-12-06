@@ -21,12 +21,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Event not found" }, { status: 404 });
     }
 
-    const body = await request.json();
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    }
     const { title, date, startTime, endTime, color, description, location, allDay, tags, attendees } = body;
 
     const $set: Record<string, unknown> = {};
-    if (title !== undefined) $set.title = String(title).trim();
-    if (date !== undefined) $set.date = String(date).trim();
+    if (title !== undefined) {
+      const trimmedTitle = String(title).trim();
+      if (!trimmedTitle) {
+        return NextResponse.json({ error: "Title cannot be empty" }, { status: 400 });
+      }
+      $set.title = trimmedTitle;
+    }
+    if (date !== undefined) {
+      const trimmedDate = String(date).trim();
+      if (!trimmedDate) {
+        return NextResponse.json({ error: "Date cannot be empty" }, { status: 400 });
+      }
+      $set.date = trimmedDate;
+    }
     if (startTime !== undefined) $set.startTime = startTime;
     if (endTime !== undefined) $set.endTime = endTime;
     if (color !== undefined) $set.color = color;
@@ -36,9 +51,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (tags !== undefined) $set.tags = Array.isArray(tags) ? tags : [];
     if (attendees !== undefined) $set.attendees = Array.isArray(attendees) ? attendees : [];
 
+    if (Object.keys($set).length === 0) {
+      return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
+    }
+
     await connectToDatabase();
     const event = await CalendarEvent.findOneAndUpdate(
-      { _id: id, userId: session.user.email },
+      { _id: id, userId: session.user.email.toLowerCase() },
       { $set },
       { returnDocument: "after", lean: true }
     );
@@ -68,7 +87,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     await connectToDatabase();
-    const result = await CalendarEvent.deleteOne({ _id: id, userId: session.user.email });
+    const result = await CalendarEvent.deleteOne({ _id: id, userId: session.user.email.toLowerCase() });
 
     if (result.deletedCount === 0) {
       return NextResponse.json({ error: "Event not found" }, { status: 404 });

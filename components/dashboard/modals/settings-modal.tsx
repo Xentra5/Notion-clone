@@ -94,13 +94,14 @@ export function SettingsModal({ isOpen, onClose }: { isOpen: boolean; onClose: (
     if (service === "outlook") setOutlook(nextOutlook);
 
     try {
-      await fetch("/api/user/profile", {
+      const res = await fetch("/api/user/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           connections: { google: nextGoogle, outlook: nextOutlook },
         }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       toast.success(
         `${service === "google" ? "Google" : "Outlook"} Calendar ${
           service === "google" ? (nextGoogle ? "connected" : "disconnected") : nextOutlook ? "connected" : "disconnected"

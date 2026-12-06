@@ -39,16 +39,26 @@ export function NotificationsPopover({
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
     queueMicrotask(() => {
+      if (cancelled) return;
       setIsLoading(true);
       fetch("/api/notifications")
-        .then((res) => res.json())
-        .then((data) => {
-          setNotifications(data.notifications || []);
-          setIsLoading(false);
+        .then(async (res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.json();
         })
-        .catch(() => setIsLoading(false));
+        .then((data) => {
+          if (!cancelled) setNotifications(data.notifications || []);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setIsLoading(false);
+        });
     });
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -63,15 +73,17 @@ export function NotificationsPopover({
 
   async function handleMarkAllRead() {
     try {
-      await fetch("/api/notifications", {
+      const res = await fetch("/api/notifications", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "readAll" }),
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       toast.success("All notifications marked as read");
     } catch (err) {
       console.error(err);
+      toast.error("Failed to mark notifications as read");
     }
   }
 

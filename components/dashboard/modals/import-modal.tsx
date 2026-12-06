@@ -6,6 +6,7 @@ import { markdownToBlocks } from "@/lib/export-import";
 import { createPage, type PageBlock } from "@/lib/actions/pages";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { workspaceStore } from "@/store/workspace-store";
 
 interface ImportModalProps {
   isOpen: boolean;
@@ -34,6 +35,7 @@ export function ImportModal({ isOpen, onClose }: ImportModalProps) {
       });
 
       toast.success("Markdown page imported successfully!");
+      workspaceStore.getState().refreshPages();
       onClose();
       if (newPage?._id) {
         router.push(`/dashboard/${newPage._id}`);
@@ -42,6 +44,7 @@ export function ImportModal({ isOpen, onClose }: ImportModalProps) {
       console.error("Import error:", err);
       toast.error("Failed to import Markdown file");
     } finally {
+      e.target.value = "";
       setIsImporting(false);
     }
   }

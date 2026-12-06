@@ -8,6 +8,14 @@ import AgentActionLog from "@/lib/models/agent-action-log";
 import User from "@/lib/models/user";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { cleanAiText } from "@/lib/clean-ai-text";
+import {
+  checkInputGuardrails,
+  sanitizeHistory,
+  sanitizeUntrustedText,
+  scanAndRedactOutput,
+} from "@/lib/ai-guardrails";
+
+const ALLOWED_PERSONAS = new Set(["project_hr", "executive_assistant", "tech_lead", "note_taker"]);
 
 // ─── Service Configuration ────────────────────────────────────────────────────
 
@@ -80,6 +88,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // 3b. Deterministic input guardrails (runs before quota increment or LLM calls)
+    const inputCheck = checkInputGuardrails(message);
+    if (!inputCheck.allowed) {
+      return NextResponse.json({
+        answer: inputCheck.safeRefusal,
+        toolCalls: [],
+        sessionId: sessionId || null,
+        source: "guardrail",
+        blocked: true,
+      });
+    }
+
+    const safePersonaId = ALLOWED_PERSONAS.has(personaId) ? personaId : "project_hr";
+    const safeHistory = sanitizeHistory(history, 12, 2000);
+    const safeMessage = sanitizeUntrustedText(message.trim(), MAX_MSG_LEN);
+
     const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
 
@@ -108,7 +132,7 @@ export async function POST(request: NextRequest) {
       .limit(15)
       .lean();
 
-    const memoryStrings = userMemories.map((m) => m.content);
+    const memoryStrings = userMemories.map((m) => sanitizeUntrustedText(m.content, 1000));
 
     // Only fall back to forwarding session cookie in non-production dev when RAG_INTERNAL_SECRET is unset
     const rawCookie =
@@ -130,12 +154,12 @@ export async function POST(request: NextRequest) {
           "X-Workspace-Id": userEmail,
         },
         body: JSON.stringify({
-          message: sanitizeForPrompt(message.trim()),
+          message: sanitizeForPrompt(safeMessage),
           sessionToken: rawCookie,
           workspaceId: userEmail,
           nextjsBaseUrl: NEXTJS_BASE_URL,
-          history: Array.isArray(history) ? history.slice(-12) : [],
-          persona: personaId,
+          history: safeHistory,
+          persona: safePersonaId,
           memories: memoryStrings,
         }),
         signal: AbortSignal.timeout(60000),
@@ -152,9 +176,11 @@ export async function POST(request: NextRequest) {
     }
 
     const rawAnswer = data?.answer;
-    const answer =
+    const cleanedAnswer =
       (rawAnswer ? cleanAiText(rawAnswer) : "") ||
       "I received your request. Start the Python RAG service (`npm run dev`) to enable autonomous workspace actions.";
+    const scannedAnswer = scanAndRedactOutput(cleanedAnswer);
+    const answer = scannedAnswer.text;
     const toolCalls = Array.isArray(data?.toolCalls) ? data.toolCalls : [];
 
     // 6. Log tool calls into AgentActionLog
@@ -174,7 +200,7 @@ export async function POST(request: NextRequest) {
           const match = String(tc.output || "").match(/ID:\s*([a-f0-9]+)/i);
           const entityId = match ? match[1] : undefined;
           await AgentActionLog.create({
-            userId: session.user.email,
+            userId: userEmail,
             actionType: toolName,
             entityId,
             entityTitle: tc.output ? String(tc.output).slice(0, 100) : toolName,
@@ -212,7 +238,7 @@ export async function POST(request: NextRequest) {
           { _id: currentSessionId, userId: userEmail },
           {
             $push: { messages: { $each: [userMsg, assistantMsg] } },
-            $set: { lastMessageAt: new Date(), personaId },
+            $set: { lastMessageAt: new Date(), personaId: safePersonaId },
           }
         );
       } else {
@@ -220,7 +246,7 @@ export async function POST(request: NextRequest) {
         const newSession = await AgentSession.create({
           userId: userEmail,
           title: titleSnippet || "New Chat",
-          personaId,
+          personaId: safePersonaId,
           messages: [userMsg, assistantMsg],
           lastMessageAt: new Date(),
         });

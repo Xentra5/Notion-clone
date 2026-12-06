@@ -30,7 +30,7 @@ export function TimelineView({ columns = [] }: TimelineViewProps) {
     });
   });
 
-  const monthDays = 31;
+  const monthDays = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate();
   const daysArray = Array.from({ length: monthDays }, (_, i) => i + 1);
 
   return (
@@ -70,7 +70,10 @@ export function TimelineView({ columns = [] }: TimelineViewProps) {
             <div className="w-48 p-2 shrink-0 border-r border-foreground/10 font-sans font-medium text-foreground">
               Task
             </div>
-            <div className="flex-1 grid grid-cols-31 divide-x divide-foreground/5">
+            <div
+              className="flex-1 grid divide-x divide-foreground/5"
+              style={{ gridTemplateColumns: `repeat(${monthDays}, minmax(0, 1fr))` }}
+            >
               {daysArray.map((day) => (
                 <div key={day} className="text-center py-2">
                   {day}
@@ -94,8 +97,8 @@ export function TimelineView({ columns = [] }: TimelineViewProps) {
                   <div
                     className="absolute h-6 rounded-md px-2 flex items-center text-[10px] font-medium text-white shadow-sm truncate transition-all cursor-pointer hover:brightness-110"
                     style={{
-                      left: `${(card.startDay / monthDays) * 100}%`,
-                      width: `${(card.durationDays / monthDays) * 100}%`,
+                      left: `${(Math.min(card.startDay - 1, monthDays - 1) / monthDays) * 100}%`,
+                      width: `${(Math.min(card.durationDays, monthDays - Math.min(card.startDay - 1, monthDays - 1)) / monthDays) * 100}%`,
                       backgroundColor: card.colColor,
                     }}
                     title={`${card.title} (${card.colTitle})`}

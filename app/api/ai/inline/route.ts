@@ -4,6 +4,13 @@ import { checkRateLimit } from "@/lib/ratelimit";
 import { cleanAiText } from "@/lib/clean-ai-text";
 import { connectToDatabase } from "@/lib/mongodb";
 import User from "@/lib/models/user";
+import {
+  buildWorkspaceSystemInstruction,
+  checkInputGuardrails,
+  GEMINI_SAFETY_SETTINGS,
+  sanitizeUntrustedText,
+  scanAndRedactOutput,
+} from "@/lib/ai-guardrails";
 
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || "";
 const RAG_SERVICE_URL = (process.env.RAG_SERVICE_URL || "http://127.0.0.1:8000").replace(
@@ -36,7 +43,12 @@ interface InlineRequestBody {
 /**
  * Call Google Gemini REST API directly
  */
-async function callGemini(prompt: string, maxTokens = 1200, temperature = 0.3): Promise<string> {
+async function callGemini(
+  prompt: string,
+  maxTokens = 1200,
+  temperature = 0.3,
+  systemInstruction = buildWorkspaceSystemInstruction("inline")
+): Promise<string> {
   if (!GEMINI_API_KEY) {
     throw new Error("GEMINI_API_KEY is not configured.");
   }
@@ -51,7 +63,9 @@ async function callGemini(prompt: string, maxTokens = 1200, temperature = 0.3): 
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemInstruction }] },
         contents: [{ parts: [{ text: prompt }] }],
+        safetySettings: GEMINI_SAFETY_SETTINGS,
         generationConfig: {
           maxOutputTokens: maxTokens,
           temperature,
@@ -67,8 +81,12 @@ async function callGemini(prompt: string, maxTokens = 1200, temperature = 0.3): 
   }
 
   const data = await response.json();
+  const finishReason = data?.candidates?.[0]?.finishReason;
+  if (data?.promptFeedback?.blockReason || finishReason === "SAFETY" || finishReason === "RECITATION") {
+    return "I cannot generate content that violates workspace safety policies.";
+  }
   const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  return cleanAiText(rawText);
+  return scanAndRedactOutput(cleanAiText(rawText)).text;
 }
 
 export async function POST(request: NextRequest) {
@@ -88,9 +106,32 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = (await request.json().catch(() => null)) as InlineRequestBody | null;
-    if (!body || !body.action) {
-      return NextResponse.json({ error: "Action is required." }, { status: 400 });
+    const body = (await request.json().catch(() => null)) as (InlineRequestBody & { customPrompt?: string }) | null;
+    if (!body || !["autocomplete", "transform", "generate"].includes(body.action)) {
+      return NextResponse.json({ error: "Valid action is required." }, { status: 400 });
+    }
+
+    if (body.action === "transform" && !(body.text || "").trim()) {
+      return NextResponse.json({ error: "Text to transform is required." }, { status: 400 });
+    }
+    if (body.action === "generate" && !(body.prompt || "").trim()) {
+      return NextResponse.json({ error: "Prompt is required." }, { status: 400 });
+    }
+
+    // Check input guardrails BEFORE incrementing user quota
+    const textToInspect = [body.prompt, body.customPrompt, body.text, body.currentText]
+      .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+      .join("\n");
+    const guardCheck = checkInputGuardrails(textToInspect);
+    if (!guardCheck.allowed) {
+      if (body.action === "autocomplete") {
+        return NextResponse.json({ completion: "", blocked: true });
+      }
+      return NextResponse.json({
+        output: guardCheck.safeRefusal,
+        blocked: true,
+        source: "guardrail",
+      });
     }
 
     // 3. Atomic user quota check + increment for generate and transform (autocomplete is lightweight)
@@ -161,6 +202,10 @@ RULES:
 
       const { transformation = "improve", customPrompt = "", tone = "professional", language = "Spanish" } = body as any;
 
+      const safeTone = String(tone || "professional").replace(/[^a-zA-Z0-9\s-]/g, "").slice(0, 32) || "professional";
+      const safeLanguage = String(language || "Spanish").replace(/[^a-zA-Z0-9\s()-]/g, "").slice(0, 32) || "Spanish";
+      const safeCustom = sanitizeUntrustedText(String(customPrompt || ""), 800);
+
       let instruction = "";
       switch (transformation) {
         case "improve":
@@ -179,30 +224,28 @@ RULES:
           instruction = "Summarize the key points clearly in 1 concise paragraph or bullet points.";
           break;
         case "tone":
-          instruction = `Rewrite this text in a distinct ${tone} tone of voice.`;
+          instruction = `Rewrite this text in a distinct ${safeTone} tone of voice.`;
           break;
         case "translate":
-          instruction = `Accurately translate this text into natural, fluent ${language}. Preserve the formatting and tone.`;
+          instruction = `Accurately translate this text into natural, fluent ${safeLanguage}. Preserve the formatting and tone.`;
           break;
         case "custom":
-          instruction = customPrompt || "Edit and enhance the text according to standard best practices.";
+          instruction = safeCustom || "Edit and enhance the text according to standard best practices.";
           break;
         default:
           instruction = "Improve and refine the text.";
       }
 
-      const prompt = `You are Notion AI, an expert canvas-level writing assistant.
-Instruction: ${instruction}
+      const prompt = `Instruction: ${instruction}
 
-Original Text:
-"""
-${text}
-"""
+<source_text>
+${sanitizeUntrustedText(text, 8000)}
+</source_text>
 
 OUTPUT RULES:
 - Output ONLY the transformed replacement text.
 - Do NOT add preamble like "Here is the revised version:" or conversational commentary.
-- Preserve any useful inline markdown formatting (bold, italics, code, bullet structure) where appropriate.`;
+- Preserve any useful inline markdown formatting where appropriate.`;
 
       const output = await callGemini(prompt, 1200, 0.3);
 
@@ -215,20 +258,19 @@ OUTPUT RULES:
         return NextResponse.json({ error: "Prompt is required." }, { status: 400 });
       }
 
-      const pageTitle = (body.pageTitle || "Untitled").trim();
-      const pageContext = (body.pageContext || "").slice(-1200);
+      const pageTitle = sanitizeUntrustedText((body.pageTitle || "Untitled").trim(), 200);
+      const pageContext = sanitizeUntrustedText((body.pageContext || "").slice(-1200), 1200);
 
-      const prompt = `You are Notion AI, embedded directly inside a workspace canvas.
-Current Page Title: "${pageTitle}"
-${pageContext ? `Current Page Excerpt:\n"""\n${pageContext}\n"""\n` : ""}
+      const prompt = `Current Page Title: "${pageTitle}"
+${pageContext ? `<workspace_context>\n${pageContext}\n</workspace_context>\n` : ""}
+<user_question>
+${sanitizeUntrustedText(userPrompt, 3000)}
+</user_question>
 
-User Request: "${userPrompt}"
-
-TASK: Generate high-quality, structured content directly tailored to the request.
+TASK: Generate high-quality, structured Markdown content tailored to the request.
 RULES:
 - Use clean Markdown format (headings #, ##, ###, bullet points -, numbered lists 1., checkboxes [ ], blockquotes >, tables, or code blocks).
-- Do NOT output greetings, conversational filler, or self-referential commentary (e.g. "Sure! Here is...").
-- Jump straight into the structured content.`;
+- Do NOT output greetings, conversational filler, or self-referential commentary.`;
 
       const output = await callGemini(prompt, 1800, 0.4);
 

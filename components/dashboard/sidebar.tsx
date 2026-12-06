@@ -452,7 +452,7 @@ export function Sidebar({ activePage }: SidebarProps) {
 
   async function handleMoveInto(pageId: string, newParentId: string | null) {
     try {
-      await updatePage(pageId, { parentPageId: newParentId ?? "" });
+      await updatePage(pageId, { parentPageId: newParentId });
       await loadPages();
       refreshPages();
       toast.success(newParentId ? "Page moved" : "Page moved to top level");
@@ -472,8 +472,6 @@ export function Sidebar({ activePage }: SidebarProps) {
       clickTimeoutRef.current = null;
     }
     setRenameModalPage(page);
-    setRenamingPageId(page._id);
-    setRenameValue(page.title);
   }
 
   function handlePageClick(e: React.MouseEvent, page: Page) {
@@ -487,8 +485,6 @@ export function Sidebar({ activePage }: SidebarProps) {
       e.stopPropagation();
       e.preventDefault();
       setRenameModalPage(page);
-      setRenamingPageId(page._id);
-      setRenameValue(page.title);
       return;
     }
 
@@ -573,9 +569,9 @@ export function Sidebar({ activePage }: SidebarProps) {
             <span className="font-semibold text-foreground truncate">
               {userName}&apos;s Notion
             </span>
-            {session?.user?.plan === "pro" ? (
+            {session?.user?.plan === "pro" || session?.user?.plan === "ultimate" ? (
               <span className="text-[9px] font-extrabold bg-purple-600 dark:bg-purple-600 text-white px-1.5 py-0.5 rounded-full shrink-0 uppercase tracking-wide scale-90 shadow-sm border border-purple-500">
-                Pro
+                {session?.user?.plan === "ultimate" ? "Business" : "Pro"}
               </span>
             ) : (
               <span className="text-[9px] font-extrabold bg-neutral-200 dark:bg-[#2e2e2e] text-neutral-600 dark:text-neutral-400 px-1.5 py-0.5 rounded-full shrink-0 uppercase tracking-wide scale-90 border border-neutral-300 dark:border-neutral-700">
@@ -593,11 +589,11 @@ export function Sidebar({ activePage }: SidebarProps) {
               <div className="flex items-center justify-between gap-2 mb-1">
                 <p className="font-bold text-foreground truncate">{session?.user?.name || "User"}</p>
                 <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider ${
-                  session?.user?.plan === "pro"
+                  session?.user?.plan === "pro" || session?.user?.plan === "ultimate"
                     ? "bg-purple-100 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 animate-pulse"
                     : "bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400"
                 }`}>
-                  {session?.user?.plan === "pro" ? "Pro" : "Free"}
+                  {session?.user?.plan === "ultimate" ? "Business" : session?.user?.plan === "pro" ? "Pro" : "Free"}
                 </span>
               </div>
               <p className="text-[11px] text-muted-foreground truncate">{session?.user?.email || "user@notion.so"}</p>
@@ -1087,7 +1083,7 @@ export function Sidebar({ activePage }: SidebarProps) {
       </div>
 
       {/* Upgrade Banner for Free Users */}
-      {session?.user?.plan !== "pro" && (
+      {session?.user?.plan !== "pro" && session?.user?.plan !== "ultimate" && (
         <div className="mx-2 mb-2 p-3 bg-neutral-900/70 hover:bg-neutral-900/90 border border-neutral-800 rounded-xl text-xs text-neutral-300 transition flex flex-col gap-2 shadow-sm">
           <div className="flex items-center gap-1.5 font-semibold text-white">
             <Sparkles className="h-3.5 w-3.5 text-zinc-300" />

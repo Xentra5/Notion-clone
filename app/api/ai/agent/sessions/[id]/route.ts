@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     await connectToDatabase();
     const chatSession = await AgentSession.findOne({
       _id: id,
-      userId: session.user.email,
+      userId: session.user.email.toLowerCase(),
     }).lean();
 
     if (!chatSession) {
@@ -60,7 +60,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     await connectToDatabase();
     const updated = await AgentSession.findOneAndUpdate(
-      { _id: id, userId: session.user.email },
+      { _id: id, userId: session.user.email.toLowerCase() },
       { $set },
       { new: true, lean: true }
     );
@@ -90,7 +90,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     await connectToDatabase();
-    const res = await AgentSession.deleteOne({ _id: id, userId: session.user.email });
+    const res = await AgentSession.deleteOne({ _id: id, userId: session.user.email.toLowerCase() });
 
     if (res.deletedCount === 0) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });

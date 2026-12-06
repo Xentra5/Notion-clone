@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
@@ -13,7 +14,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const cacheKey = `pages:list:${session.user.email}`;
+    const userEmail = session.user.email.toLowerCase();
+    const cacheKey = `pages:list:${userEmail}`;
     const cachedPages = serverCache.get(cacheKey);
     if (cachedPages) {
       return NextResponse.json({ pages: cachedPages });
@@ -21,7 +23,7 @@ export async function GET(request: NextRequest) {
 
     await connectToDatabase();
     const pages = await Page.find({
-      userId: session.user.email,
+      userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
       .select("_id userId title icon coverImage category parentPageId isAiMeetingNote isStarred permission workspaceMeta createdAt updatedAt deletedAt")
@@ -62,10 +64,14 @@ export async function POST(request: NextRequest) {
       permission?: unknown;
       workspaceMeta?: unknown;
     };
+    const userEmail = session.user.email.toLowerCase();
     const pageTitle = typeof title === "string" && title.trim() ? title.trim() : "Untitled";
     const pageCategory = category === "Private" || category === "Shared" || category === "Meetings" ? category : "Private";
     const parentId = typeof parentPageId === "string" && parentPageId.trim() ? parentPageId.trim() : null;
 
+    if (parentId && !mongoose.Types.ObjectId.isValid(parentId)) {
+      return NextResponse.json({ error: "Invalid parentPageId" }, { status: 400 });
+    }
     if (blocks !== undefined && !Array.isArray(blocks)) {
       return NextResponse.json({ error: "Blocks must be an array" }, { status: 400 });
     }
@@ -73,32 +79,49 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "workspaceMeta must be an object" }, { status: 400 });
     }
 
-    const pageBlocks = (blocks ?? []).map((block, index) => {
+    const pageBlocks: Array<{
+      id: string;
+      type: string;
+      properties: Record<string, unknown>;
+      content?: string[];
+      parent?: string;
+    }> = [];
+    for (let index = 0; index < (blocks ?? []).length; index++) {
+      const block = (blocks ?? [])[index];
       if (!block || typeof block !== "object" || Array.isArray(block)) {
-        throw new Error("Invalid block at index " + index);
+        return NextResponse.json({ error: `Invalid block at index ${index}` }, { status: 400 });
       }
       const candidate = block as Record<string, unknown>;
       const properties = candidate.properties;
       if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
-        throw new Error("Invalid block properties at index " + index);
+        return NextResponse.json({ error: `Invalid block properties at index ${index}` }, { status: 400 });
       }
-      return {
+      pageBlocks.push({
         id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id : crypto.randomUUID(),
         type: typeof candidate.type === "string" && candidate.type.trim() ? candidate.type : "paragraph",
-        properties,
+        properties: properties as Record<string, unknown>,
         ...(Array.isArray(candidate.content) ? { content: candidate.content.filter((item): item is string => typeof item === "string") } : {}),
         ...(typeof candidate.parent === "string" ? { parent: candidate.parent } : {}),
-      };
-    });
+      });
+    }
 
     await connectToDatabase();
     await removeLegacyTitleIndex();
+
+    if (parentId) {
+      const parentExists = await Page.findOne({ _id: parentId, userId: userEmail })
+        .select("_id")
+        .lean();
+      if (!parentExists) {
+        return NextResponse.json({ error: "Parent page not found" }, { status: 404 });
+      }
+    }
 
     // Resolve materialized ancestor path in a single DB read
     const ancestors = await resolveAncestors(parentId);
 
     const page = await Page.create({
-      userId: session.user.email,
+      userId: userEmail,
       title: pageTitle,
       icon: typeof icon === "string" && icon.trim() ? icon : "📄",
       coverImage: typeof coverImage === "string" ? coverImage : "",
@@ -114,21 +137,21 @@ export async function POST(request: NextRequest) {
 
     // Asynchronous, resilient background indexing to RAG microservice
     ragQueue.enqueueIndex({
-      workspaceId: session.user.email,
+      workspaceId: userEmail,
       pageId: page._id.toString(),
       title: page.title,
-      blocks: pageBlocks.map((b: { id: string; type: string; properties?: { text?: string } }) => ({
+      blocks: pageBlocks.map((b) => ({
         id: b.id,
         type: b.type,
-        text: b.properties?.text || "",
+        text: typeof b.properties?.text === "string" ? b.properties.text : "",
       })),
     });
 
     // Invalidate cached workspace pages and AI responses
-    serverCache.invalidate(`pages:list:${session.user.email}`);
-    serverCache.invalidate(`pages:trash:${session.user.email}`);
-    serverCache.invalidatePrefix(`pages:workspace:${session.user.email}`);
-    serverCache.invalidatePrefix(`ai:res:${session.user.email}`);
+    serverCache.invalidate(`pages:list:${userEmail}`);
+    serverCache.invalidate(`pages:trash:${userEmail}`);
+    serverCache.invalidatePrefix(`pages:workspace:${userEmail}`);
+    serverCache.invalidatePrefix(`ai:res:${userEmail}`);
 
     return NextResponse.json({ page: page.toObject() }, { status: 201 });
   } catch (error) {

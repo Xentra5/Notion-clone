@@ -4,7 +4,7 @@ import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Revision from "@/lib/models/revision";
 import Page from "@/lib/models/page";
-import { checkPageAccess } from "@/lib/page-access";
+import { checkPageAccess, invalidateSharedPageCaches } from "@/lib/page-access";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
 
@@ -109,6 +109,7 @@ export async function POST(
         serverCache.invalidate(`pages:list:${ownerEmail}`);
         serverCache.invalidatePrefix(`pages:workspace:${ownerEmail}`);
         serverCache.invalidatePrefix(`ai:res:${ownerEmail}`);
+        void invalidateSharedPageCaches(pageId);
 
         ragQueue.enqueueIndex({
           workspaceId: ownerEmail,

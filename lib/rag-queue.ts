@@ -70,7 +70,9 @@ class RagAsyncQueueEngine {
    * the payload is updated with the latest snapshot.
    */
   public enqueueIndex(job: RagIndexJob): void {
-    const key = `${job.workspaceId}:${job.pageId}`;
+    const normalizedWorkspaceId = job.workspaceId.trim().toLowerCase();
+    const key = `${normalizedWorkspaceId}:${job.pageId}`;
+    const normalizedJob: RagIndexJob = { ...job, workspaceId: normalizedWorkspaceId };
     const existing = this.pendingDebounceMap.get(key);
 
     if (existing) {
@@ -79,7 +81,7 @@ class RagAsyncQueueEngine {
 
     const timer = setTimeout(() => {
       this.pendingDebounceMap.delete(key);
-      void this.processIndexJob({ ...job, enqueuedAt: Date.now(), retries: 0 });
+      void this.processIndexJob({ ...normalizedJob, enqueuedAt: Date.now(), retries: 0 });
     }, this.debounceMs);
 
     // Prevent background timer from blocking process exit
@@ -87,7 +89,7 @@ class RagAsyncQueueEngine {
       (timer as NodeJS.Timeout).unref();
     }
 
-    this.pendingDebounceMap.set(key, { job, timer });
+    this.pendingDebounceMap.set(key, { job: normalizedJob, timer });
   }
 
   /**
@@ -97,14 +99,20 @@ class RagAsyncQueueEngine {
     const jobs = Array.isArray(job) ? job : [job];
 
     for (const j of jobs) {
-      const key = `${j.workspaceId}:${j.pageId}`;
+      const normalizedWorkspaceId = j.workspaceId.trim().toLowerCase();
+      const key = `${normalizedWorkspaceId}:${j.pageId}`;
       const existing = this.pendingDebounceMap.get(key);
       if (existing) {
         clearTimeout(existing.timer);
         this.pendingDebounceMap.delete(key);
       }
 
-      this.deleteQueue.push({ ...j, enqueuedAt: Date.now(), retries: 0 });
+      this.deleteQueue.push({
+        ...j,
+        workspaceId: normalizedWorkspaceId,
+        enqueuedAt: Date.now(),
+        retries: 0,
+      });
     }
 
     void this.processNextDeleteJob();
@@ -133,6 +141,10 @@ class RagAsyncQueueEngine {
 
       if (!res.ok) {
         throw new Error(`RAG service returned HTTP ${res.status}`);
+      }
+      const resJson = (await res.json().catch(() => null)) as { status?: string; message?: string } | null;
+      if (resJson?.status === "error") {
+        throw new Error(resJson.message || "RAG service returned indexing error");
       }
 
       this.totalIndexed++;
@@ -180,6 +192,10 @@ class RagAsyncQueueEngine {
 
       if (!res.ok) {
         throw new Error(`RAG delete returned HTTP ${res.status}`);
+      }
+      const resJson = (await res.json().catch(() => null)) as { status?: string; message?: string } | null;
+      if (resJson?.status === "error") {
+        throw new Error(resJson.message || "RAG service returned delete error");
       }
 
       this.totalDeleted++;

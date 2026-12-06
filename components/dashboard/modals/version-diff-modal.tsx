@@ -201,7 +201,9 @@ function computeDiff(currentBlocks: PageBlock[], pastBlocks: PageBlock[]) {
       result.push({ status: "added", type: b.type, text: b.properties?.text || "" });
     } else {
       const past = pastMap.get(b.id)!;
-      if (past.properties?.text !== b.properties?.text) {
+      const typeChanged = past.type !== b.type;
+      const propsChanged = JSON.stringify(past.properties ?? {}) !== JSON.stringify(b.properties ?? {});
+      if (typeChanged || propsChanged) {
         result.push({ status: "removed", type: past.type, text: past.properties?.text || "" });
         result.push({ status: "added", type: b.type, text: b.properties?.text || "" });
       } else {

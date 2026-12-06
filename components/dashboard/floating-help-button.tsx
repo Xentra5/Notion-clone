@@ -13,15 +13,16 @@ import {
   ExternalLink,
   BookOpen,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useWorkspaceStore } from "@/store/workspace-store";
 
 export function FloatingHelpButton() {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
   const [quickQuery, setQuickQuery] = useState("");
   const popoverRef = useRef<HTMLDivElement>(null);
 
-  const { setUtilityPage, setActivePage, openCommandPalette, openQuickAi } =
-    useWorkspaceStore();
+  const { openCommandPalette, openQuickAi } = useWorkspaceStore();
 
   // Close on outside click
   useEffect(() => {
@@ -51,8 +52,7 @@ export function FloatingHelpButton() {
 
   function handleOpenFullHelp() {
     setIsOpen(false);
-    setUtilityPage("Help");
-    setActivePage({ title: "Help" });
+    router.push("/dashboard/help");
   }
 
   return (

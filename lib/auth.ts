@@ -91,6 +91,10 @@ export const authOptions: NextAuthOptions = {
             if (existingUser.password && (!existingUser.provider || existingUser.provider === 'credentials')) {
               return '/login?error=AccountExists';
             }
+            // Prevent silent cross-provider OAuth linking (e.g. GitHub -> Google)
+            if (existingUser.provider && existingUser.provider !== account.provider) {
+              return '/login?error=AccountExists';
+            }
 
             // Update image if missing
             let hasUpdate = false;
@@ -121,7 +125,7 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.name = user.name;
-        token.email = user.email;
+        token.email = typeof user.email === "string" ? user.email.trim().toLowerCase() : user.email;
         if (user.image) token.picture = user.image;
         token.plan = (user as { plan?: string }).plan || "free";
         token.aiUsageCount = typeof (user as { aiUsageCount?: number }).aiUsageCount === "number"
@@ -141,6 +145,7 @@ export const authOptions: NextAuthOptions = {
               token.id = dbUser._id.toString();
               token.plan = dbUser.plan || "free";
               token.aiUsageCount = typeof dbUser.aiUsageCount === "number" ? dbUser.aiUsageCount : 0;
+              if (dbUser.name) token.name = dbUser.name;
               if (dbUser.image) token.picture = dbUser.image;
             }
           } catch (err) {

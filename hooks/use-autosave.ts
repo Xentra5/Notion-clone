@@ -12,6 +12,7 @@ interface UseAutosaveOptions {
 /** Debounced, serialized page saving. The newest snapshot always wins. */
 export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutosaveOptions) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRef = useRef<{ title: string; blocks: ChecklistItem[] } | null>(null);
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
@@ -64,7 +65,9 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
       }
       if (mountedRef.current) {
         onStatusChange("saved");
-        setTimeout(() => {
+        if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = setTimeout(() => {
+          idleTimerRef.current = null;
           if (mountedRef.current) onStatusChange("idle");
         }, 2500);
       }
@@ -125,9 +128,16 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
     return () => {
       mountedRef.current = false;
       window.removeEventListener("beforeunload", onBeforeUnload);
+      if (idleTimerRef.current) {
+        clearTimeout(idleTimerRef.current);
+        idleTimerRef.current = null;
+      }
       // Flush pending changes on unmount ONLY if user made changes
       if (latestRef.current && hasUserChangedRef.current) {
         void flush();
+        latestRef.current = null;
+      } else {
+        latestRef.current = null;
       }
     };
   }, [flush, pageId]);
