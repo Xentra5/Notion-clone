@@ -21,6 +21,7 @@ const memoryStore = new MemoryCache({
   maxEntries: 10_000,          // ~10k unique IP+prefix combos before LRU eviction
   defaultTtlSeconds: 60,       // matches the default rate-limit window
   cleanupIntervalSeconds: 120, // sweep expired entries every 2 minutes
+  disableL2: true,             // Upstash rate-limit pipeline runs explicitly via checkRedisRateLimit
 });
 
 export interface RateLimitOptions {

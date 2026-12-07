@@ -126,7 +126,7 @@ async function revalidatePagesList(): Promise<Page[]> {
       const data = await res.json();
       const pages = (data.pages || []) as Page[];
       cachedPagesList = { data: pages, timestamp: Date.now() };
-      
+
       // Update IndexedDB persistent store asynchronously
       void localStore.setPagesListLocal(pages);
       return pages;
@@ -167,7 +167,7 @@ export async function getPage(
       // even though this is a same-tab operation.
       revalidatePage(id).then((fresh) => {
         if (onFreshData) onFreshData(fresh);
-      }).catch(() => {/* ignore revalidation errors */});
+      }).catch(() => {/* ignore revalidation errors */ });
       return localDoc;
     }
   }
@@ -188,7 +188,7 @@ async function revalidatePage(id: string): Promise<Page> {
       if (!res.ok) throw new Error(`Failed to fetch page ${id} (${res.status})`);
       const data = await res.json();
       const page = data.page as Page;
-      
+
       // Persist in Memory and IndexedDB
       pageDocCache.set(id, { data: page, timestamp: Date.now() });
       void localStore.setPageLocal(page);
@@ -306,10 +306,10 @@ export async function updatePage(
   const existing = pageDocCache.get(id)?.data || (await localStore.getPageLocal(id));
   const optimisticPage: Page = existing
     ? {
-        ...existing,
-        ...data,
-        updatedAt: new Date().toISOString(),
-      }
+      ...existing,
+      ...data,
+      updatedAt: new Date().toISOString(),
+    }
     : buildOptimisticPage(id, data);
   pageDocCache.set(id, { data: optimisticPage, timestamp: Date.now() });
   void localStore.setPageLocal(optimisticPage);

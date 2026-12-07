@@ -103,7 +103,7 @@ export function TopBar({ pageId }: TopBarProps) {
           setUnreadCount(data.notifications.filter((n) => !n.isRead).length);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       cancelled = true;
     };

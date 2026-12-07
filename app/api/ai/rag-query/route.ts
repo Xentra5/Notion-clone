@@ -206,30 +206,43 @@ export async function POST(request: NextRequest) {
     }
 
     const workspaceId = userEmail;
-    // Batch index in the background without flooding parallel requests
+    // Batch index in the background ONLY when workspace content hash actually changed
     if (pages.length > 0) {
-      void fetch(`${PYTHON_RAG_SERVICE_URL}/index-pages-batch`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(RAG_INTERNAL_SECRET ? { "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET } : {}),
-          "X-Workspace-Id": workspaceId,
-        },
-        body: JSON.stringify({
-          workspaceId,
-          pages: pages.map((p) => ({
+      const ragSnapshot = pages
+        .map((p) => {
+          const blockSummary = (p.blocks || [])
+            .map((b: RawBlock) => `${b.id}:${b.type}:${b.properties?.text || ""}`)
+            .join("|");
+          return `${p._id.toString()}:${p.title || "Untitled"}:${blockSummary}`;
+        })
+        .join("\n");
+      const ragSnapshotHash = hashQuery(ragSnapshot);
+      const ragHashCacheKey = `pages:rag_hash:${userEmail}`;
+      if (serverCache.get<string>(ragHashCacheKey) !== ragSnapshotHash) {
+        serverCache.set(ragHashCacheKey, ragSnapshotHash, 300);
+        void fetch(`${PYTHON_RAG_SERVICE_URL}/index-pages-batch`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(RAG_INTERNAL_SECRET ? { "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET } : {}),
+            "X-Workspace-Id": workspaceId,
+          },
+          body: JSON.stringify({
             workspaceId,
-            pageId: p._id.toString(),
-            title: p.title || "Untitled",
-            blocks: (p.blocks || []).map((b: RawBlock) => ({
-              id: b.id,
-              type: b.type,
-              text: b.properties?.text || "",
+            pages: pages.map((p) => ({
+              workspaceId,
+              pageId: p._id.toString(),
+              title: p.title || "Untitled",
+              blocks: (p.blocks || []).map((b: RawBlock) => ({
+                id: b.id,
+                type: b.type,
+                text: b.properties?.text || "",
+              })),
             })),
-          })),
-        }),
-        signal: AbortSignal.timeout(10000),
-      }).catch(() => null);
+          }),
+          signal: AbortSignal.timeout(10000),
+        }).catch(() => null);
+      }
     }
 
 

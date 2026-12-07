@@ -66,18 +66,16 @@ export function VersionDiffModal({
               <button
                 type="button"
                 onClick={() => setViewMode("split")}
-                className={`px-2.5 py-1 rounded-md transition ${
-                  viewMode === "split" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
-                }`}
+                className={`px-2.5 py-1 rounded-md transition ${viewMode === "split" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+                  }`}
               >
                 Split View
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode("unified")}
-                className={`px-2.5 py-1 rounded-md transition ${
-                  viewMode === "unified" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
-                }`}
+                className={`px-2.5 py-1 rounded-md transition ${viewMode === "unified" ? "bg-background text-foreground shadow-sm" : "text-muted-foreground"
+                  }`}
               >
                 Unified Diff
               </button>
@@ -144,13 +142,12 @@ export function VersionDiffModal({
               {diffItems.map((item, idx) => (
                 <div
                   key={idx}
-                  className={`p-2.5 rounded-lg border font-sans text-xs flex items-start gap-3 ${
-                    item.status === "added"
-                      ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
-                      : item.status === "removed"
+                  className={`p-2.5 rounded-lg border font-sans text-xs flex items-start gap-3 ${item.status === "added"
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                    : item.status === "removed"
                       ? "bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 line-through opacity-80"
                       : "bg-foreground/[0.02] border-foreground/10 text-foreground"
-                  }`}
+                    }`}
                 >
                   <span className="font-mono font-bold text-sm select-none shrink-0 w-4 text-center">
                     {item.status === "added" ? "+" : item.status === "removed" ? "-" : " "}

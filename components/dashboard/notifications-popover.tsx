@@ -51,7 +51,7 @@ export function NotificationsPopover({
         .then((data) => {
           if (!cancelled) setNotifications(data.notifications || []);
         })
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => {
           if (!cancelled) setIsLoading(false);
         });
@@ -168,11 +168,10 @@ export function NotificationsPopover({
             <button
               key={tab}
               onClick={() => setFilter(tab)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize transition ${
-                filter === tab
-                  ? "bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
-              }`}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium capitalize transition ${filter === tab
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground hover:bg-accent/50"
+                }`}
             >
               {tab}
             </button>
@@ -194,9 +193,8 @@ export function NotificationsPopover({
               <button
                 key={item.id}
                 onClick={() => handleNotificationClick(item)}
-                className={`w-full text-left p-3 flex items-start gap-3 hover:bg-accent/50 transition ${
-                  !item.isRead ? "bg-blue-500/[0.04] dark:bg-blue-500/[0.08]" : ""
-                }`}
+                className={`w-full text-left p-3 flex items-start gap-3 hover:bg-accent/50 transition ${!item.isRead ? "bg-blue-500/[0.04] dark:bg-blue-500/[0.08]" : ""
+                  }`}
               >
                 {/* Avatar / Icon */}
                 <div className="relative shrink-0 mt-0.5">

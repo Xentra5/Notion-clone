@@ -46,7 +46,7 @@ const PricingModal = dynamic(
 );
 
 const GETTING_STARTED_BLOCKS: PageBlock[] = [
-  { id: "getting-started-intro", type: "paragraph", properties: { text: "Welcome! This page shows you the basics. You can edit it, keep it as a reference, or delete it whenever you are ready." } },  { id: "getting-started-write", type: "heading", properties: { text: "Write naturally" } },  { id: "getting-started-write-text", type: "paragraph", properties: { text: "Click anywhere and start typing. Press Enter for a new block. Press Shift + Enter for a line break." } },  { id: "getting-started-blocks", type: "heading", properties: { text: "Use blocks" } },  { id: "getting-started-blocks-text", type: "paragraph", properties: { text: "Type / to open the block menu. Try /heading, /bullet, /todo, /quote, or /code." } },  { id: "getting-started-todo", type: "to_do", properties: { text: "Try checking off this task", checked: false } },  { id: "getting-started-shortcuts", type: "heading", properties: { text: "Useful shortcuts" } },  { id: "getting-started-shortcuts-text", type: "paragraph", properties: { text: "Use Ctrl/Cmd + A to select the page, Backspace or Delete to remove selected blocks, and Ctrl/Cmd + K to search." } },  { id: "getting-started-delete", type: "quote", properties: { text: "You can delete this page later from the trash icon beside its name in the sidebar." } },
+  { id: "getting-started-intro", type: "paragraph", properties: { text: "Welcome! This page shows you the basics. You can edit it, keep it as a reference, or delete it whenever you are ready." } }, { id: "getting-started-write", type: "heading", properties: { text: "Write naturally" } }, { id: "getting-started-write-text", type: "paragraph", properties: { text: "Click anywhere and start typing. Press Enter for a new block. Press Shift + Enter for a line break." } }, { id: "getting-started-blocks", type: "heading", properties: { text: "Use blocks" } }, { id: "getting-started-blocks-text", type: "paragraph", properties: { text: "Type / to open the block menu. Try /heading, /bullet, /todo, /quote, or /code." } }, { id: "getting-started-todo", type: "to_do", properties: { text: "Try checking off this task", checked: false } }, { id: "getting-started-shortcuts", type: "heading", properties: { text: "Useful shortcuts" } }, { id: "getting-started-shortcuts-text", type: "paragraph", properties: { text: "Use Ctrl/Cmd + A to select the page, Backspace or Delete to remove selected blocks, and Ctrl/Cmd + K to search." } }, { id: "getting-started-delete", type: "quote", properties: { text: "You can delete this page later from the trash icon beside its name in the sidebar." } },
 ];
 
 interface PageTreeNodeProps {
@@ -133,11 +133,10 @@ function PageTreeNode({
       <div
         onClick={(e) => onPageClick(e, page)}
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
-        className={`w-full flex items-center justify-between group py-1.5 pr-2 rounded-lg transition text-left font-medium cursor-pointer ${
-          pathname === `/dashboard/${page._id}`
-            ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
-            : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-        }`}
+        className={`w-full flex items-center justify-between group py-1.5 pr-2 rounded-lg transition text-left font-medium cursor-pointer ${pathname === `/dashboard/${page._id}`
+          ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
+          : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
+          }`}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
           {hasChildren ? (
@@ -588,11 +587,10 @@ export function Sidebar({ activePage }: SidebarProps) {
             <div className="px-2.5 py-2 border-b border-border mb-1">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <p className="font-bold text-foreground truncate">{session?.user?.name || "User"}</p>
-                <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider ${
-                  session?.user?.plan === "pro" || session?.user?.plan === "ultimate"
-                    ? "bg-purple-100 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 animate-pulse"
-                    : "bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400"
-                }`}>
+                <span className={`text-[9px] font-extrabold px-1.5 py-0.5 rounded-full uppercase tracking-wider ${session?.user?.plan === "pro" || session?.user?.plan === "ultimate"
+                  ? "bg-purple-100 dark:bg-purple-950/80 border border-purple-200 dark:border-purple-800 text-purple-700 dark:text-purple-300 animate-pulse"
+                  : "bg-neutral-100 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400"
+                  }`}>
                   {session?.user?.plan === "ultimate" ? "Business" : session?.user?.plan === "pro" ? "Pro" : "Free"}
                 </span>
               </div>
@@ -669,11 +667,10 @@ export function Sidebar({ activePage }: SidebarProps) {
                     <div
                       key={page._id}
                       onClick={(e) => handlePageClick(e, page)}
-                      className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${
-                        pathname === `/dashboard/${page._id}`
-                          ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
-                          : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-                      }`}
+                      className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${pathname === `/dashboard/${page._id}`
+                        ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
+                        : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
+                        }`}
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <PageIcon icon={page.icon} className="w-4 h-4 text-sm shrink-0" />
@@ -752,11 +749,10 @@ export function Sidebar({ activePage }: SidebarProps) {
                   <div
                     key={page._id}
                     onClick={(e) => handlePageClick(e, page)}
-                    className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${
-                      pathname === `/dashboard/${page._id}`
-                        ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
-                        : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-                    }`}
+                    className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${pathname === `/dashboard/${page._id}`
+                      ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
+                      : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
+                      }`}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Mic className="h-3.5 w-3.5 shrink-0 text-blue-500" />
@@ -796,59 +792,58 @@ export function Sidebar({ activePage }: SidebarProps) {
                 .filter((p) => !p.isAiMeetingNote)
                 .slice(0, 3)
                 .map((page) => (
-                <div
-                  key={page._id}
-                  onClick={(e) => handlePageClick(e, page)}
-                  className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${
-                    pathname === `/dashboard/${page._id}`
+                  <div
+                    key={page._id}
+                    onClick={(e) => handlePageClick(e, page)}
+                    className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${pathname === `/dashboard/${page._id}`
                       ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
                       : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <PageIcon icon={page.icon} className="w-4 h-4 text-sm shrink-0" />
-                    {renamingPageId === page._id ? (
-                      <input
-                        autoFocus
-                        value={renameValue}
-                        onFocus={(e) => e.target.select()}
-                        onChange={(e) => setRenameValue(e.target.value)}
-                        onClick={(e) => e.stopPropagation()}
-                        onMouseDown={(e) => e.stopPropagation()}
-                        onBlur={() => void finishRename(page._id)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            e.currentTarget.blur();
-                          }
-                          if (e.key === "Escape") {
-                            e.preventDefault();
-                            setRenamingPageId(null);
-                          }
-                        }}
-                        className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-[11px] outline-none font-normal text-foreground shadow-sm"
-                      />
-                    ) : (
-                      <span
-                        className="truncate text-[11px] flex-1"
-                        onDoubleClick={(e) => beginRename(e, page)}
-                        title="Double-click to rename"
+                      }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
+                      <PageIcon icon={page.icon} className="w-4 h-4 text-sm shrink-0" />
+                      {renamingPageId === page._id ? (
+                        <input
+                          autoFocus
+                          value={renameValue}
+                          onFocus={(e) => e.target.select()}
+                          onChange={(e) => setRenameValue(e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          onMouseDown={(e) => e.stopPropagation()}
+                          onBlur={() => void finishRename(page._id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              e.currentTarget.blur();
+                            }
+                            if (e.key === "Escape") {
+                              e.preventDefault();
+                              setRenamingPageId(null);
+                            }
+                          }}
+                          className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-[11px] outline-none font-normal text-foreground shadow-sm"
+                        />
+                      ) : (
+                        <span
+                          className="truncate text-[11px] flex-1"
+                          onDoubleClick={(e) => beginRename(e, page)}
+                          title="Double-click to rename"
+                        >
+                          {page.title}
+                        </span>
+                      )}
+                    </div>
+                    {renamingPageId !== page._id && (
+                      <button
+                        onClick={(e) => beginRename(e, page)}
+                        title="Rename page"
+                        className="opacity-0 group-hover:opacity-100 p-1 hover:bg-neutral-300 dark:hover:bg-[#383838] rounded text-muted-foreground hover:text-foreground transition shrink-0"
                       >
-                        {page.title}
-                      </span>
+                        <SquarePen className="h-3 w-3" />
+                      </button>
                     )}
                   </div>
-                  {renamingPageId !== page._id && (
-                    <button
-                      onClick={(e) => beginRename(e, page)}
-                      title="Rename page"
-                      className="opacity-0 group-hover:opacity-100 p-1 hover:bg-neutral-300 dark:hover:bg-[#383838] rounded text-muted-foreground hover:text-foreground transition shrink-0"
-                    >
-                      <SquarePen className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              ))}
+                ))}
               {pages.length === 0 && (
                 <p className="px-2 py-1 text-[11px] text-muted-foreground">No recent pages</p>
               )}
@@ -881,11 +876,10 @@ export function Sidebar({ activePage }: SidebarProps) {
               </button>
               <button
                 onClick={() => router.push("/dashboard/agent")}
-                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition text-left ${
-                  pathname === "/dashboard/agent"
-                    ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
-                    : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-                }`}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md transition text-left ${pathname === "/dashboard/agent"
+                  ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
+                  : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
+                  }`}
               >
                 <AnimatedBotLogo size="xs" />
                 <span className="text-[11px] font-medium">Workspace Agent</span>
@@ -973,11 +967,10 @@ export function Sidebar({ activePage }: SidebarProps) {
                 <div
                   key={page._id}
                   onClick={() => { router.push(`/dashboard/${page._id}`); setActivePage({ title: page.title }); }}
-                  className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${
-                    pathname === `/dashboard/${page._id}`
-                      ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
-                      : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
-                  }`}
+                  className={`w-full flex items-center justify-between group px-2 py-1.5 rounded-lg transition text-left font-medium cursor-pointer ${pathname === `/dashboard/${page._id}`
+                    ? "bg-neutral-200 dark:bg-[#2c2c2c] text-foreground font-semibold shadow-sm"
+                    : "hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground"
+                    }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <Users className="h-3.5 w-3.5 shrink-0 text-blue-500" />
@@ -1024,9 +1017,8 @@ export function Sidebar({ activePage }: SidebarProps) {
             <div className="space-y-0.5">
               <button
                 onClick={() => router.push("/dashboard/calendar")}
-                className={`w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left ${
-                  pathname === "/dashboard/calendar" ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""
-                }`}
+                className={`w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left ${pathname === "/dashboard/calendar" ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""
+                  }`}
               >
                 <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
                 <span className="truncate">Notion Calendar</span>

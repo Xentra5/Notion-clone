@@ -3,6 +3,7 @@ import re
 import ast
 import uuid
 import hmac
+import hashlib
 import json
 import time
 import threading
@@ -219,6 +220,60 @@ class TTLCache:
             self._cache.clear()
 
 query_cache = TTLCache(maxsize=1000, ttl_seconds=120)
+indexed_page_hashes: Dict[str, str] = {}
+_http_session_singleton = None
+_http_session_lock = threading.Lock()
+
+
+def _get_http_session():
+    """Return a shared requests.Session with TCP keep-alive pooling and safe GET retries."""
+    global _http_session_singleton
+    if _http_session_singleton is None:
+        with _http_session_lock:
+            if _http_session_singleton is None:
+                import requests
+                from requests.adapters import HTTPAdapter
+                from urllib3.util.retry import Retry
+
+                session = requests.Session()
+                retry_cfg = Retry(
+                    total=2,
+                    backoff_factor=0.2,
+                    status_forcelist=[502, 503, 504],
+                    allowed_methods=["GET"],
+                )
+                adapter = HTTPAdapter(
+                    pool_connections=10,
+                    pool_maxsize=20,
+                    max_retries=retry_cfg,
+                )
+                session.mount("http://", adapter)
+                session.mount("https://", adapter)
+                _http_session_singleton = session
+    return _http_session_singleton
+
+
+def _compute_page_hash(title: str, parts: List[str]) -> str:
+    digest_input = f"{title}\n" + "\n".join(parts)
+    return hashlib.sha256(digest_input.encode("utf-8")).hexdigest()[:24]
+
+
+def _get_stored_page_hash(workspace_id: str, page_id: str, delete_filter: Dict[str, Any]) -> Optional[str]:
+    hash_key = f"{workspace_id}:{page_id}"
+    cached_hash = indexed_page_hashes.get(hash_key)
+    if cached_hash is not None:
+        return cached_hash
+    try:
+        existing = vector_store.get(where=delete_filter, limit=1, include=["metadatas"])
+        metas = existing.get("metadatas") if isinstance(existing, dict) else None
+        if metas and isinstance(metas[0], dict):
+            stored = metas[0].get("contentHash")
+            if isinstance(stored, str) and stored:
+                indexed_page_hashes[hash_key] = stored
+                return stored
+    except Exception:
+        pass
+    return None
 
 def _cached_similarity_search(workspace_id: str, page_id: Optional[str], query: str, k: int = 4):
     """Retrieve vector similarity search matches from LRU cache or ChromaDB."""
@@ -284,7 +339,7 @@ from fastapi import Depends
 
 @app.post("/index-page", dependencies=[Depends(_verify_internal_secret)])
 def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(None, alias="X-Workspace-Id")):
-    """Chunk page text and upsert into ChromaDB with SQLite lock protection."""
+    """Chunk page text and upsert into ChromaDB with content-hash dedup and SQLite lock protection."""
     req.workspaceId = _resolve_workspace_id(x_workspace_id, req.workspaceId)
     try:
         parts = []
@@ -292,30 +347,46 @@ def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(Non
             if b.text and b.text.strip():
                 parts.append(f"[{b.type.upper()}] {b.text.strip()}")
         delete_filter = _build_chroma_filter(req.workspaceId, req.pageId)
+        hash_key = f"{req.workspaceId}:{req.pageId}"
         if not parts:
             with db_lock:
+                indexed_page_hashes.pop(hash_key, None)
                 try:
                     vector_store.delete(where=delete_filter)
                     query_cache.clear()
                 except Exception as del_err:
                     print(f"[index-page empty delete warning] {del_err}")
             return {"status": "skipped", "message": "No text content"}
+
+        content_hash = _compute_page_hash(req.title, parts)
         combined = f"Page Title: {req.title}\n" + "\n".join(parts)
 
         from langchain_text_splitters import RecursiveCharacterTextSplitter
         splitter = RecursiveCharacterTextSplitter(chunk_size=400, chunk_overlap=80)
         chunks = splitter.split_text(combined)
 
-        metas = [{"workspaceId": req.workspaceId, "pageId": req.pageId, "title": req.title, "chunkIndex": i} for i in range(len(chunks))]
-        ids   = [f"{req.workspaceId}:{req.pageId}-chunk-{i}" for i in range(len(chunks))]
+        metas = [
+            {
+                "workspaceId": req.workspaceId,
+                "pageId": req.pageId,
+                "title": req.title,
+                "chunkIndex": i,
+                "contentHash": content_hash,
+            }
+            for i in range(len(chunks))
+        ]
+        ids = [f"{req.workspaceId}:{req.pageId}-chunk-{i}" for i in range(len(chunks))]
 
         with db_lock:
+            if _get_stored_page_hash(req.workspaceId, req.pageId, delete_filter) == content_hash:
+                return {"status": "unchanged", "indexed_chunks": len(chunks), "pageId": req.pageId}
             try:
                 vector_store.delete(where=delete_filter)
             except Exception as del_err:
                 print(f"[index-page delete warning] {del_err}")
 
             vector_store.add_texts(texts=chunks, metadatas=metas, ids=ids)
+            indexed_page_hashes[hash_key] = content_hash
             query_cache.clear()
 
         return {"status": "success", "indexed_chunks": len(chunks), "pageId": req.pageId}
@@ -327,12 +398,13 @@ def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(Non
 # ─── Batch Index Pages ────────────────────────────────────────────────────────
 @app.post("/index-pages-batch", dependencies=[Depends(_verify_internal_secret)])
 def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str] = Header(None, alias="X-Workspace-Id")):
-    """Batch index multiple workspace pages sequentially under lock."""
+    """Batch index changed workspace pages sequentially under lock (skips unchanged hashes)."""
     req.workspaceId = _resolve_workspace_id(x_workspace_id, req.workspaceId)
     try:
         from langchain_text_splitters import RecursiveCharacterTextSplitter
         splitter = RecursiveCharacterTextSplitter(chunk_size=400, chunk_overlap=80)
         indexed_count = 0
+        skipped_unchanged = 0
 
         with db_lock:
             for p in req.pages:
@@ -342,12 +414,20 @@ def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str]
                         if b.text and b.text.strip():
                             parts.append(f"[{b.type.upper()}] {b.text.strip()}")
                     delete_filter = _build_chroma_filter(req.workspaceId, p.pageId)
+                    hash_key = f"{req.workspaceId}:{p.pageId}"
                     if not parts:
+                        indexed_page_hashes.pop(hash_key, None)
                         try:
                             vector_store.delete(where=delete_filter)
                         except Exception:
                             pass
                         continue
+
+                    content_hash = _compute_page_hash(p.title, parts)
+                    if _get_stored_page_hash(req.workspaceId, p.pageId, delete_filter) == content_hash:
+                        skipped_unchanged += 1
+                        continue
+
                     combined = f"Page Title: {p.title}\n" + "\n".join(parts)
                     chunks = splitter.split_text(combined)
 
@@ -356,16 +436,27 @@ def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str]
                     except Exception:
                         pass
 
-                    metas = [{"workspaceId": req.workspaceId, "pageId": p.pageId, "title": p.title, "chunkIndex": i} for i in range(len(chunks))]
+                    metas = [
+                        {
+                            "workspaceId": req.workspaceId,
+                            "pageId": p.pageId,
+                            "title": p.title,
+                            "chunkIndex": i,
+                            "contentHash": content_hash,
+                        }
+                        for i in range(len(chunks))
+                    ]
                     ids = [f"{req.workspaceId}:{p.pageId}-chunk-{i}" for i in range(len(chunks))]
                     vector_store.add_texts(texts=chunks, metadatas=metas, ids=ids)
+                    indexed_page_hashes[hash_key] = content_hash
                     indexed_count += 1
                 except Exception as pe:
                     print(f"[batch-index page error {p.pageId}] {pe}")
 
-            query_cache.clear()
+            if indexed_count > 0:
+                query_cache.clear()
 
-        return {"status": "success", "indexed_pages": indexed_count}
+        return {"status": "success", "indexed_pages": indexed_count, "skipped_unchanged": skipped_unchanged}
     except Exception as e:
         print(f"[index-pages-batch error] {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -380,6 +471,7 @@ def delete_page(req: DeletePageRequest, x_workspace_id: Optional[str] = Header(N
     try:
         delete_filter = _build_chroma_filter(req.workspaceId, req.pageId)
         with db_lock:
+            indexed_page_hashes.pop(f"{req.workspaceId}:{req.pageId}", None)
             vector_store.delete(where=delete_filter)
             query_cache.clear()
         return {"status": "success", "message": f"Deleted page {req.pageId} from vector store"}
@@ -1243,7 +1335,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
     Returns a list of LangChain @tool functions that make authenticated HTTP calls
     back to the Next.js API routes.
     """
-    import requests as req_lib
+    req_lib = _get_http_session()
     from langchain.tools import tool
 
     headers = _make_nextjs_headers(session_token, workspaceId)

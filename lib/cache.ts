@@ -41,6 +41,7 @@ export interface MemoryCacheOptions {
   cleanupIntervalSeconds?: number;
   upstashUrl?: string;
   upstashToken?: string;
+  disableL2?: boolean;
 }
 
 export class MemoryCache {
@@ -56,6 +57,7 @@ export class MemoryCache {
   private expiredCleaned = 0;
 
   // L2 Distributed Config & Metrics
+  private disableL2 = false;
   private upstashUrl: string | null = null;
   private upstashToken: string | null = null;
   private l2Hits = 0;
@@ -70,6 +72,7 @@ export class MemoryCache {
     } else {
       this.maxEntries = options.maxEntries ?? 3000;
       this.defaultTtlSeconds = options.defaultTtlSeconds ?? 60;
+      this.disableL2 = Boolean(options.disableL2);
       this.upstashUrl = options.upstashUrl ?? process.env.UPSTASH_REDIS_REST_URL ?? null;
       this.upstashToken = options.upstashToken ?? process.env.UPSTASH_REDIS_REST_TOKEN ?? null;
     }
@@ -96,16 +99,17 @@ export class MemoryCache {
   // ───────────────────────────────────────────────────────────────────────────
 
   private isL2Configured(): boolean {
-    const url = this.upstashUrl || process.env.UPSTASH_REDIS_REST_URL;
-    const token = this.upstashToken || process.env.UPSTASH_REDIS_REST_TOKEN;
+    if (this.disableL2) return false;
+    const url = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
+    const token = this.upstashToken !== null ? this.upstashToken : process.env.UPSTASH_REDIS_REST_TOKEN;
     return Boolean(url && token && url.startsWith("http") && !token.includes("replace_with"));
   }
 
   private async callL2<T = unknown>(command: string[]): Promise<T | null> {
     if (!this.isL2Configured()) return null;
 
-    const url = this.upstashUrl || process.env.UPSTASH_REDIS_REST_URL;
-    const token = this.upstashToken || process.env.UPSTASH_REDIS_REST_TOKEN;
+    const url = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
+    const token = this.upstashToken !== null ? this.upstashToken : process.env.UPSTASH_REDIS_REST_TOKEN;
     if (!url || !token) return null;
 
     try {

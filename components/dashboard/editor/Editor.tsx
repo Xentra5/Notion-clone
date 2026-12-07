@@ -7,8 +7,13 @@ import {
   useCallback,
   useMemo,
 } from "react";
-import { MeetingNoteView } from "./MeetingNoteView";
+import dynamic from "next/dynamic";
 import { PageCoverBanner } from "./PageCoverBanner";
+
+const MeetingNoteView = dynamic(
+  () => import("./MeetingNoteView").then((m) => m.MeetingNoteView),
+  { ssr: false }
+);
 import { RemoteCursorOverlay } from "./RemoteCursorOverlay";
 import { BlockItem } from "./BlockItem";
 import {

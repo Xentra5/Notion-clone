@@ -1,19 +1,51 @@
 "use client";
 
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback, memo } from "react";
+import dynamic from "next/dynamic";
 import type { ChecklistItem, KanbanColumn } from "@/hooks/use-pages";
 import { getPlaceholder } from "./SlashCommandMenu";
 import { EmojiDropdown } from "./EmojiPicker";
 import { PageIcon } from "../page-icon";
-import { CodeBlock } from "./CodeBlock";
-import { DatabaseBlock } from "./DatabaseBlock";
-import { WebBookmarkBlock } from "./WebBookmarkBlock";
-import { FileUploadBlock } from "./FileUploadBlock";
-import { WhiteboardBlock } from "./WhiteboardBlock";
-import { MermaidBlock } from "./MermaidBlock";
-import { MathBlock } from "./MathBlock";
-import { IframeEmbedBlock } from "./IframeEmbedBlock";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
+
+function BlockWidgetFallback() {
+  return (
+    <div className="my-2 h-24 w-full animate-pulse rounded-xl border border-foreground/10 bg-foreground/[0.03]" />
+  );
+}
+
+const CodeBlock = dynamic(() => import("./CodeBlock").then((m) => m.CodeBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const DatabaseBlock = dynamic(() => import("./DatabaseBlock").then((m) => m.DatabaseBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const WebBookmarkBlock = dynamic(() => import("./WebBookmarkBlock").then((m) => m.WebBookmarkBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const FileUploadBlock = dynamic(() => import("./FileUploadBlock").then((m) => m.FileUploadBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const WhiteboardBlock = dynamic(() => import("./WhiteboardBlock").then((m) => m.WhiteboardBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const MermaidBlock = dynamic(() => import("./MermaidBlock").then((m) => m.MermaidBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const MathBlock = dynamic(() => import("./MathBlock").then((m) => m.MathBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
+const IframeEmbedBlock = dynamic(() => import("./IframeEmbedBlock").then((m) => m.IframeEmbedBlock), {
+  ssr: false,
+  loading: BlockWidgetFallback,
+});
 import {
   Check,
   ChevronRight,
