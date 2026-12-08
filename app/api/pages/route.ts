@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
 
     const userEmail = session.user.email.toLowerCase();
     const cacheKey = `pages:list:${userEmail}`;
-    const cachedPages = serverCache.get(cacheKey);
+    const cachedPages = await serverCache.getDistributed(cacheKey);
     if (cachedPages) {
       return NextResponse.json({ pages: cachedPages });
     }

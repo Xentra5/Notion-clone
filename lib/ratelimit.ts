@@ -43,7 +43,12 @@ function getClientIp(req: NextRequest): string {
 function isRedisRateLimitConfigured(): boolean {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  return Boolean(url && token && url.startsWith("http") && !token.includes("replace_with"));
+  return Boolean(
+    url &&
+      token &&
+      (url.startsWith("http://") || url.startsWith("https://")) &&
+      !token.includes("replace_with")
+  );
 }
 
 async function checkRedisRateLimit(
@@ -70,8 +75,9 @@ async function checkRedisRateLimit(
       signal: AbortSignal.timeout(2000),
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as Array<{ result?: number }>;
-    const count = typeof data?.[0]?.result === "number" ? data[0].result : null;
+    const data = (await res.json()) as Array<{ result?: number; error?: string }>;
+    if (!Array.isArray(data) || data[0]?.error || data[1]?.error) return null;
+    const count = typeof data[0]?.result === "number" ? data[0].result : null;
     if (count === null) return null;
     return {
       success: count <= limit,

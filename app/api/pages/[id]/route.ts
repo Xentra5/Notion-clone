@@ -56,7 +56,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const ownerEmail = access.page.userId.toLowerCase();
     const cacheKey = `page:doc:${id}:${ownerEmail}`;
-    const cachedPage = serverCache.get(cacheKey);
+    const cachedPage = await serverCache.getDistributed(cacheKey);
     if (cachedPage) {
       return NextResponse.json({ page: cachedPage, accessRole: access.role });
     }

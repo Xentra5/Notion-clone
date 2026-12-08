@@ -56,10 +56,10 @@ export async function POST(request: NextRequest) {
       blocked: true,
     });
   }
-  const meetingCacheKey = `ai:meeting:${hashQuery(`${userEmail}:${title}:${transcript}`)}`;
+  const meetingCacheKey = `ai:meeting:${hashQuery(`${userEmail}:${title}:${transcript}`, true)}`;
 
-  // 1. Check in-memory cache BEFORE charging free quota
-  const cachedSummary = serverCache.get(meetingCacheKey);
+  // 1. Check L1/L2 cache BEFORE charging free quota
+  const cachedSummary = await serverCache.getDistributed(meetingCacheKey);
   if (cachedSummary) {
     return NextResponse.json(cachedSummary);
   }

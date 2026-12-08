@@ -14,8 +14,8 @@ export async function GET(request: NextRequest) {
   const pageId = pageKey(new URL(request.url).searchParams.get("pageId"));
   const cacheKey = `ai:chat:${userEmail}:${pageId}`;
 
-  // 1. Check in-memory cache
-  const cachedMessages = serverCache.get(cacheKey);
+  // 1. Check L1/L2 cache
+  const cachedMessages = await serverCache.getDistributed(cacheKey);
   if (cachedMessages) {
     return NextResponse.json({ messages: cachedMessages });
   }

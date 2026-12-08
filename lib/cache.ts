@@ -64,6 +64,7 @@ export class MemoryCache {
   private l2Misses = 0;
   private l2Sets = 0;
   private l2Errors = 0;
+  private inflight = new Map<string, Promise<unknown>>();
 
   constructor(options: number | MemoryCacheOptions = 3000) {
     if (typeof options === "number") {
@@ -98,25 +99,34 @@ export class MemoryCache {
   // L2 Upstash / Redis REST Driver
   // ───────────────────────────────────────────────────────────────────────────
 
-  private isL2Configured(): boolean {
-    if (this.disableL2) return false;
-    const url = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
+  private getL2Credentials(): { url: string; token: string } | null {
+    if (this.disableL2) return null;
+    const rawUrl = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
     const token = this.upstashToken !== null ? this.upstashToken : process.env.UPSTASH_REDIS_REST_TOKEN;
-    return Boolean(url && token && url.startsWith("http") && !token.includes("replace_with"));
+    if (
+      !rawUrl ||
+      !token ||
+      !(rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) ||
+      token.includes("replace_with")
+    ) {
+      return null;
+    }
+    return { url: rawUrl.replace(/\/+$/, ""), token };
+  }
+
+  private isL2Configured(): boolean {
+    return this.getL2Credentials() !== null;
   }
 
   private async callL2<T = unknown>(command: string[]): Promise<T | null> {
-    if (!this.isL2Configured()) return null;
-
-    const url = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
-    const token = this.upstashToken !== null ? this.upstashToken : process.env.UPSTASH_REDIS_REST_TOKEN;
-    if (!url || !token) return null;
+    const creds = this.getL2Credentials();
+    if (!creds) return null;
 
     try {
-      const res = await fetch(url, {
+      const res = await fetch(creds.url, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${token}`,
+          Authorization: `Bearer ${creds.token}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify(command),
@@ -128,8 +138,46 @@ export class MemoryCache {
         return null;
       }
 
-      const json = (await res.json()) as { result?: T };
+      const json = (await res.json()) as { result?: T; error?: string };
+      if (json?.error) {
+        this.l2Errors++;
+        return null;
+      }
       return json.result ?? null;
+    } catch {
+      this.l2Errors++;
+      return null;
+    }
+  }
+
+  private async callL2Pipeline(
+    commands: string[][]
+  ): Promise<Array<{ result?: unknown; error?: string }> | null> {
+    const creds = this.getL2Credentials();
+    if (!creds) return null;
+
+    try {
+      const res = await fetch(`${creds.url}/pipeline`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${creds.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(commands),
+        signal: AbortSignal.timeout(3000),
+      });
+
+      if (!res.ok) {
+        this.l2Errors++;
+        return null;
+      }
+
+      const json = await res.json();
+      if (!Array.isArray(json)) {
+        this.l2Errors++;
+        return null;
+      }
+      return json as Array<{ result?: unknown; error?: string }>;
     } catch {
       this.l2Errors++;
       return null;
@@ -205,15 +253,21 @@ export class MemoryCache {
 
     // 2. Asynchronous write-through to L2 Distributed Redis
     if (this.isL2Configured()) {
-      void this.setL2Async(key, value, ttl);
+      if (ttl > 0) {
+        void this.setL2Async(key, value, Math.ceil(ttl));
+      } else {
+        void this.callL2(["DEL", `notion:${key}`]);
+      }
     }
   }
 
   private async setL2Async<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
     try {
       const payload = JSON.stringify(value);
-      await this.callL2(["SET", `notion:${key}`, payload, "EX", String(ttlSeconds)]);
-      this.l2Sets++;
+      const result = await this.callL2(["SET", `notion:${key}`, payload, "EX", String(ttlSeconds)]);
+      if (result !== null) {
+        this.l2Sets++;
+      }
     } catch {
       this.l2Errors++;
     }
@@ -234,19 +288,45 @@ export class MemoryCache {
       return l1Value;
     }
 
-    // 2. L2 Distributed Check
+    // 2. L2 Distributed Check (fetch value + remaining PTTL in one round-trip)
     if (this.isL2Configured()) {
       try {
-        const l2Raw = await this.callL2<string>(["GET", `notion:${key}`]);
-        if (l2Raw !== null) {
-          let parsed: T;
-          try {
-            parsed = JSON.parse(l2Raw) as T;
-          } catch {
-            parsed = l2Raw as unknown as T;
+        const redisKey = `notion:${key}`;
+        const pipeline = await this.callL2Pipeline([
+          ["GET", redisKey],
+          ["PTTL", redisKey],
+        ]);
+        if (!pipeline) {
+          return null;
+        }
+
+        const getRes = pipeline[0];
+        const pttlRes = pipeline[1];
+        if (getRes?.error || pttlRes?.error) {
+          this.l2Errors++;
+          return null;
+        }
+
+        const l2Raw = getRes?.result ?? null;
+        if (l2Raw !== null && l2Raw !== undefined) {
+          const pttl = typeof pttlRes?.result === "number" ? pttlRes.result : -1;
+          if (pttl === -2) {
+            this.l2Misses++;
+            return null;
           }
 
-          // Warm L1 only for subsequent sub-ms reads (preserve L2's remaining TTL)
+          let parsed: T;
+          if (typeof l2Raw === "string") {
+            try {
+              parsed = JSON.parse(l2Raw) as T;
+            } catch {
+              parsed = l2Raw as unknown as T;
+            }
+          } else {
+            parsed = l2Raw as T;
+          }
+
+          const ttlMs = pttl > 0 ? pttl : this.defaultTtlSeconds * 1000;
           const now = Date.now();
           if (this.store.size >= this.maxEntries && !this.store.has(key)) {
             const oldestKey = this.store.keys().next().value;
@@ -257,7 +337,7 @@ export class MemoryCache {
           }
           this.store.set(key, {
             value: parsed,
-            expiresAt: now + this.defaultTtlSeconds * 1000,
+            expiresAt: now + ttlMs,
             createdAt: now,
           });
           this.l2Hits++;
@@ -274,18 +354,41 @@ export class MemoryCache {
   }
 
   /**
-   * Dual-tier Stale-While-Revalidate Helper:
-   * Checks L1 -> L2 -> calls fetcher() -> writes through to L1 + L2.
+   * Dual-tier Stale-While-Revalidate Helper with in-flight deduplication:
+   * Checks L1 -> L2 -> calls fetcher() once across concurrent callers -> writes through to L1 + L2.
    */
   async getOrSet<T>(key: string, fetcher: () => Promise<T>, ttlSeconds?: number): Promise<T> {
-    const cached = await this.getDistributed<T>(key);
-    if (cached !== null) {
-      return cached;
+    const l1Cached = this.get<T>(key);
+    if (l1Cached !== null) {
+      return l1Cached;
     }
 
-    const fresh = await fetcher();
-    this.set(key, fresh, ttlSeconds);
-    return fresh;
+    const existing = this.inflight.get(key) as Promise<T> | undefined;
+    if (existing) {
+      return existing;
+    }
+
+    const holder: { promise?: Promise<T> } = {};
+    const pending = (async () => {
+      try {
+        const cached = await this.getDistributed<T>(key);
+        if (cached !== null) {
+          return cached;
+        }
+
+        const fresh = await fetcher();
+        this.set(key, fresh, ttlSeconds);
+        return fresh;
+      } finally {
+        if (holder.promise && this.inflight.get(key) === holder.promise) {
+          this.inflight.delete(key);
+        }
+      }
+    })();
+
+    holder.promise = pending;
+    this.inflight.set(key, pending);
+    return pending;
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -293,6 +396,7 @@ export class MemoryCache {
   // ───────────────────────────────────────────────────────────────────────────
 
   invalidate(key: string): boolean {
+    this.inflight.delete(key);
     const deleted = this.store.delete(key);
 
     // Asynchronous L2 invalidation
@@ -311,9 +415,15 @@ export class MemoryCache {
         count++;
       }
     }
+    for (const key of this.inflight.keys()) {
+      if (key.startsWith(prefix)) {
+        this.inflight.delete(key);
+      }
+    }
 
-    // Purge prefix from L2 if configured (loop SCAN until cursor "0")
+    // Purge prefix from L2 if configured (escape glob metacharacters & loop SCAN until cursor "0")
     if (this.isL2Configured()) {
+      const escapedPrefix = prefix.replace(/[\\*?\[\]]/g, "\\$&");
       void (async () => {
         try {
           let cursor = "0";
@@ -323,15 +433,18 @@ export class MemoryCache {
               "SCAN",
               cursor,
               "MATCH",
-              `notion:${prefix}*`,
+              `notion:${escapedPrefix}*`,
               "COUNT",
               "100",
             ]);
             if (!scanRes || !Array.isArray(scanRes)) break;
             cursor = String(scanRes[0] ?? "0");
             const keys = Array.isArray(scanRes[1]) ? scanRes[1] : [];
-            if (keys.length > 0) {
-              await this.callL2(["DEL", ...keys]);
+            for (let i = 0; i < keys.length; i += 500) {
+              const batch = keys.slice(i, i + 500);
+              if (batch.length > 0) {
+                await this.callL2(["DEL", ...batch]);
+              }
             }
             iterations++;
           } while (cursor !== "0" && iterations < 50);
@@ -373,6 +486,7 @@ export class MemoryCache {
 
   clear(): void {
     this.store.clear();
+    this.inflight.clear();
   }
 
   size(): number {
@@ -401,12 +515,14 @@ export class MemoryCache {
       this.cleanupTimer = null;
     }
     this.store.clear();
+    this.inflight.clear();
   }
 }
 
 /** Generate deterministic hash for queries, prompt text, and payloads */
-export function hashQuery(input: string): string {
-  return crypto.createHash("sha256").update(input.trim().toLowerCase()).digest("hex").slice(0, 16);
+export function hashQuery(input: string, preserveCase = false): string {
+  const normalized = preserveCase ? input.trim() : input.trim().toLowerCase();
+  return crypto.createHash("sha256").update(normalized).digest("hex").slice(0, 16);
 }
 
 // Global Singleton Cache Instance

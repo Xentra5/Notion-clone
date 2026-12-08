@@ -122,13 +122,13 @@ export async function POST(request: NextRequest) {
 
     // ─── 1. Check AI Response In-Memory Cache (before charging free quota) ─────
     const queryHash = hashQuery(
-      `${userEmail}:${activePageId || "workspace"}:${q}:${providedContent ? hashQuery(providedContent) : ""}`
+      `${userEmail}:${activePageId || "workspace"}:${q}:${providedContent ? hashQuery(providedContent, true) : ""}`
     );
     const aiResponseCacheKey = `ai:res:${userEmail}:${queryHash}`;
     const isInteractiveCmd = /^\/(kanban|table)\b/i.test(q);
 
     if (!isInteractiveCmd) {
-      const cached = serverCache.get<Record<string, unknown>>(aiResponseCacheKey);
+      const cached = await serverCache.getDistributed<Record<string, unknown>>(aiResponseCacheKey);
       if (cached) {
         return NextResponse.json(cached);
       }
@@ -191,9 +191,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(nextPayload);
     };
 
-    // ─── 2. Fetch Workspace Pages with In-Memory Caching ────────────────────
+    // ─── 2. Fetch Workspace Pages with L1/L2 Caching ──────────────────────
     const workspaceCacheKey = `pages:workspace:${userEmail}`;
-    let pages = serverCache.get<RawPage[]>(workspaceCacheKey);
+    let pages = await serverCache.getDistributed<RawPage[]>(workspaceCacheKey);
 
     if (!pages) {
       await connectToDatabase();
@@ -216,9 +216,9 @@ export async function POST(request: NextRequest) {
           return `${p._id.toString()}:${p.title || "Untitled"}:${blockSummary}`;
         })
         .join("\n");
-      const ragSnapshotHash = hashQuery(ragSnapshot);
+      const ragSnapshotHash = hashQuery(ragSnapshot, true);
       const ragHashCacheKey = `pages:rag_hash:${userEmail}`;
-      if (serverCache.get<string>(ragHashCacheKey) !== ragSnapshotHash) {
+      if ((await serverCache.getDistributed<string>(ragHashCacheKey)) !== ragSnapshotHash) {
         serverCache.set(ragHashCacheKey, ragSnapshotHash, 300);
         void fetch(`${PYTHON_RAG_SERVICE_URL}/index-pages-batch`, {
           method: "POST",

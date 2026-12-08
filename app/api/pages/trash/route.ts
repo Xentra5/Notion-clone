@@ -10,7 +10,7 @@ export async function GET(request: NextRequest) {
 
   const userEmail = session.user.email.toLowerCase();
   const cacheKey = `pages:trash:${userEmail}`;
-  const cached = serverCache.get(cacheKey);
+  const cached = await serverCache.getDistributed(cacheKey);
   if (cached) return NextResponse.json({ pages: cached });
 
   await connectToDatabase();
