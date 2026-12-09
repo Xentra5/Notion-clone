@@ -68,14 +68,16 @@ export class MemoryCache {
 
   constructor(options: number | MemoryCacheOptions = 3000) {
     if (typeof options === "number") {
-      this.maxEntries = options;
+      this.maxEntries = Number.isFinite(options) && options > 0 ? Math.floor(options) : 3000;
       this.defaultTtlSeconds = 60;
     } else {
-      this.maxEntries = options.maxEntries ?? 3000;
-      this.defaultTtlSeconds = options.defaultTtlSeconds ?? 60;
+      const rawMax = options.maxEntries ?? 3000;
+      const rawTtl = options.defaultTtlSeconds ?? 60;
+      this.maxEntries = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 3000;
+      this.defaultTtlSeconds = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 60;
       this.disableL2 = Boolean(options.disableL2);
-      this.upstashUrl = options.upstashUrl ?? process.env.UPSTASH_REDIS_REST_URL ?? null;
-      this.upstashToken = options.upstashToken ?? process.env.UPSTASH_REDIS_REST_TOKEN ?? null;
+      this.upstashUrl = options.upstashUrl || process.env.UPSTASH_REDIS_REST_URL || null;
+      this.upstashToken = options.upstashToken || process.env.UPSTASH_REDIS_REST_TOKEN || null;
     }
 
     const cleanupInterval =
@@ -101,14 +103,21 @@ export class MemoryCache {
 
   private getL2Credentials(): { url: string; token: string } | null {
     if (this.disableL2) return null;
-    const rawUrl = this.upstashUrl !== null ? this.upstashUrl : process.env.UPSTASH_REDIS_REST_URL;
-    const token = this.upstashToken !== null ? this.upstashToken : process.env.UPSTASH_REDIS_REST_TOKEN;
-    if (
-      !rawUrl ||
-      !token ||
-      !(rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) ||
-      token.includes("replace_with")
-    ) {
+    const rawUrl = (this.upstashUrl || process.env.UPSTASH_REDIS_REST_URL || "")
+      .trim()
+      .replace(/^["']|["']$/g, "");
+    const token = (this.upstashToken || process.env.UPSTASH_REDIS_REST_TOKEN || "")
+      .trim()
+      .replace(/^["']|["']$/g, "");
+    if (!rawUrl || !token || rawUrl.includes("replace_with") || token.includes("replace_with")) {
+      return null;
+    }
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return null;
+      }
+    } catch {
       return null;
     }
     return { url: rawUrl.replace(/\/+$/, ""), token };
@@ -229,6 +238,12 @@ export class MemoryCache {
 
   set<T>(key: string, value: T, ttlSeconds?: number): void {
     const ttl = ttlSeconds !== undefined ? ttlSeconds : this.defaultTtlSeconds;
+    if (!Number.isFinite(ttl) || ttl <= 0) {
+      this.invalidate(key);
+      return;
+    }
+
+    this.inflight.delete(key);
 
     // 1. Write to L1 Memory
     if (this.store.has(key)) {
@@ -253,17 +268,14 @@ export class MemoryCache {
 
     // 2. Asynchronous write-through to L2 Distributed Redis
     if (this.isL2Configured()) {
-      if (ttl > 0) {
-        void this.setL2Async(key, value, Math.ceil(ttl));
-      } else {
-        void this.callL2(["DEL", `notion:${key}`]);
-      }
+      void this.setL2Async(key, value, Math.ceil(ttl));
     }
   }
 
   private async setL2Async<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
     try {
       const payload = JSON.stringify(value);
+      if (payload === undefined) return;
       const result = await this.callL2(["SET", `notion:${key}`, payload, "EX", String(ttlSeconds)]);
       if (result !== null) {
         this.l2Sets++;
@@ -377,7 +389,9 @@ export class MemoryCache {
         }
 
         const fresh = await fetcher();
-        this.set(key, fresh, ttlSeconds);
+        if (holder.promise && this.inflight.get(key) === holder.promise) {
+          this.set(key, fresh, ttlSeconds);
+        }
         return fresh;
       } finally {
         if (holder.promise && this.inflight.get(key) === holder.promise) {
@@ -530,13 +544,21 @@ declare global {
   var __appServerCache: MemoryCache | undefined;
 }
 
-if (!global.__appServerCache) {
-  global.__appServerCache = new MemoryCache({
+const existingCache = global.__appServerCache as Partial<MemoryCache> | undefined;
+let serverCacheInstance: MemoryCache;
+if (existingCache && existingCache instanceof MemoryCache) {
+  serverCacheInstance = existingCache;
+} else {
+  if (typeof existingCache?.destroy === "function") {
+    existingCache.destroy();
+  }
+  serverCacheInstance = new MemoryCache({
     maxEntries: 4000,
     defaultTtlSeconds: 60,
     cleanupIntervalSeconds: 60,
   });
+  global.__appServerCache = serverCacheInstance;
 }
 
 // Always export the global singleton
-export const serverCache = global.__appServerCache;
+export const serverCache: MemoryCache = serverCacheInstance;
