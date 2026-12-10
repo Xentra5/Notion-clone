@@ -73,6 +73,26 @@ const pageDocCache = new Map<string, { data: Page; timestamp: number }>();
 
 const LIST_CACHE_TTL_MS = 30_000; // 30s for memory list cache
 const DOC_CACHE_TTL_MS = 60_000;  // 60s for memory doc cache
+const MAX_PAGE_DOC_CACHE = 25;    // LRU cap so browser tab RAM stays bounded
+
+function setPageDocCache(id: string, data: Page, timestamp: number) {
+  if (pageDocCache.has(id)) {
+    pageDocCache.delete(id);
+  } else if (pageDocCache.size >= MAX_PAGE_DOC_CACHE) {
+    const now = Date.now();
+    for (const [k, entry] of pageDocCache.entries()) {
+      if (now - entry.timestamp >= DOC_CACHE_TTL_MS) {
+        pageDocCache.delete(k);
+      }
+    }
+    while (pageDocCache.size >= MAX_PAGE_DOC_CACHE) {
+      const oldestKey = pageDocCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      pageDocCache.delete(oldestKey);
+    }
+  }
+  pageDocCache.set(id, { data, timestamp });
+}
 
 export function invalidatePagesCache(pageId?: string) {
   inFlightPagesPromise = null;
@@ -153,15 +173,20 @@ export async function getPage(
   const cached = pageDocCache.get(id);
 
   // 1. Instant In-Memory Cache Hit (0ms)
-  if (!forceRefresh && cached && now - cached.timestamp < DOC_CACHE_TTL_MS) {
-    return cached.data;
+  if (!forceRefresh && cached) {
+    if (now - cached.timestamp < DOC_CACHE_TTL_MS) {
+      pageDocCache.delete(id);
+      pageDocCache.set(id, cached);
+      return cached.data;
+    }
+    pageDocCache.delete(id);
   }
 
   // 2. Instant IndexedDB Local Persistence Hit (0ms)
   if (!forceRefresh) {
     const localDoc = await localStore.getPageLocal(id);
     if (localDoc) {
-      pageDocCache.set(id, { data: localDoc, timestamp: now });
+      setPageDocCache(id, localDoc, now);
       // Asynchronously revalidate in background without blocking UI.
       // When fresh data arrives, notify the caller so it can update the UI
       // even though this is a same-tab operation.
@@ -189,8 +214,8 @@ async function revalidatePage(id: string): Promise<Page> {
       const data = await res.json();
       const page = data.page as Page;
 
-      // Persist in Memory and IndexedDB
-      pageDocCache.set(id, { data: page, timestamp: Date.now() });
+      // Persist in Memory (LRU-capped) and IndexedDB
+      setPageDocCache(id, page, Date.now());
       void localStore.setPageLocal(page);
       return page;
     } finally {
@@ -261,8 +286,8 @@ export async function createPage(data?: {
     const result = await res.json();
     const page = result.page as Page;
 
-    // Persist locally across memory and IndexedDB
-    pageDocCache.set(page._id, { data: page, timestamp: Date.now() });
+    // Persist locally across memory (LRU-capped) and IndexedDB
+    setPageDocCache(page._id, page, Date.now());
     void localStore.setPageLocal(page);
     cachedPagesList = null;
 
@@ -278,7 +303,7 @@ export async function createPage(data?: {
         : `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const optimisticPage = buildOptimisticPage(tempId, data);
 
-    pageDocCache.set(tempId, { data: optimisticPage, timestamp: Date.now() });
+    setPageDocCache(tempId, optimisticPage, Date.now());
     void localStore.setPageLocal(optimisticPage);
     if (cachedPagesList) {
       const nextList = [optimisticPage, ...cachedPagesList.data];
@@ -311,7 +336,7 @@ export async function updatePage(
       updatedAt: new Date().toISOString(),
     }
     : buildOptimisticPage(id, data);
-  pageDocCache.set(id, { data: optimisticPage, timestamp: Date.now() });
+  setPageDocCache(id, optimisticPage, Date.now());
   void localStore.setPageLocal(optimisticPage);
 
   // 2. Dispatch network update with background retry queue fallback
@@ -335,7 +360,7 @@ export async function updatePage(
     const updatedPage = result.page as Page;
 
     // Write-through update
-    pageDocCache.set(id, { data: updatedPage, timestamp: Date.now() });
+    setPageDocCache(id, updatedPage, Date.now());
     void localStore.setPageLocal(updatedPage);
     cachedPagesList = null;
 
@@ -343,7 +368,7 @@ export async function updatePage(
   } catch (err) {
     if ((err as { nonRetryable?: boolean })?.nonRetryable) {
       if (existing) {
-        pageDocCache.set(id, { data: existing, timestamp: Date.now() });
+        setPageDocCache(id, existing, Date.now());
         void localStore.setPageLocal(existing);
       }
       throw err;

@@ -7,7 +7,7 @@ import { MemoryCache } from "@/lib/cache";
 // MemoryCache provides:
 //   • Automatic TTL expiry checked on every read
 //   • A background sweep every 120s to reclaim memory from stale entries
-//   • LRU eviction when the 10,000-entry cap is reached
+//   • LRU eviction when the 2,000-entry or 1 MB memory cap is reached
 //
 // This is used as a fallback when Upstash Redis is not configured.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -18,7 +18,8 @@ interface RateLimitRecord {
 }
 
 const memoryStore = new MemoryCache({
-  maxEntries: 10_000,          // ~10k unique IP+prefix combos before LRU eviction
+  maxEntries: 2_000,           // Bounded rate-limit bucket count for low RAM usage
+  maxBytes: 1024 * 1024,       // 1 MB memory cap
   defaultTtlSeconds: 60,       // matches the default rate-limit window
   cleanupIntervalSeconds: 120, // sweep expired entries every 2 minutes
   disableL2: true,             // Upstash rate-limit pipeline runs explicitly via checkRedisRateLimit

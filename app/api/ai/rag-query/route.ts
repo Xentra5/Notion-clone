@@ -40,6 +40,13 @@ function isValidGeminiKey(key: string): boolean {
 // Read key for direct Gemini calls from THIS service's environment only
 const RAW_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
 const GEMINI_API_KEY = RAW_KEY.replace(/^["'\u201c\u201d]|["'\u201c\u201d]$/g, "").trim();
+const RAG_EMBEDDING_PROVIDER = (process.env.RAG_EMBEDDING_PROVIDER || "auto").trim().toLowerCase();
+const USE_GEMINI_EMBEDDINGS =
+  Boolean(GEMINI_API_KEY) &&
+  (RAG_EMBEDDING_PROVIDER === "auto" || RAG_EMBEDDING_PROVIDER === "gemini");
+const RAG_EMBEDDING_PROFILE = USE_GEMINI_EMBEDDINGS
+  ? `gemini:${process.env.GEMINI_EMBEDDING_MODEL?.trim() || "models/gemini-embedding-001"}:384`
+  : "local:all-MiniLM-L6-v2";
 
 const NO_KEY_ANSWER =
   `\u26a0\ufe0f **Gemini API key not configured**\n\n` +
@@ -200,13 +207,15 @@ export async function POST(request: NextRequest) {
       pages = (await Page.find({
         userId: userEmail,
         $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
-      }).lean()) as RawPage[];
+      })
+        .select("_id title blocks.id blocks.type blocks.properties.text")
+        .lean()) as RawPage[];
 
       serverCache.set(workspaceCacheKey, pages, 180);
     }
 
     const workspaceId = userEmail;
-    // Batch index in the background ONLY when workspace content hash actually changed
+    // Reindex when workspace content or the active embedding profile changes.
     if (pages.length > 0) {
       const ragSnapshot = pages
         .map((p) => {
@@ -216,7 +225,7 @@ export async function POST(request: NextRequest) {
           return `${p._id.toString()}:${p.title || "Untitled"}:${blockSummary}`;
         })
         .join("\n");
-      const ragSnapshotHash = hashQuery(ragSnapshot, true);
+      const ragSnapshotHash = hashQuery(`${RAG_EMBEDDING_PROFILE}\n${ragSnapshot}`, true);
       const ragHashCacheKey = `pages:rag_hash:${userEmail}`;
       if ((await serverCache.getDistributed<string>(ragHashCacheKey)) !== ragSnapshotHash) {
         serverCache.set(ragHashCacheKey, ragSnapshotHash, 300);

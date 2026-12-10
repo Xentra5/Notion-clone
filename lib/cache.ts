@@ -19,11 +19,15 @@ interface CacheEntry<T> {
   value: T;
   expiresAt: number;
   createdAt: number;
+  sizeBytes: number;
 }
 
 export interface CacheStats {
   size: number;
   maxEntries: number;
+  bytesUsed: number;
+  maxBytes: number;
+  oversizedSkipped: number;
   hits: number;
   misses: number;
   evictions: number;
@@ -37,6 +41,8 @@ export interface CacheStats {
 
 export interface MemoryCacheOptions {
   maxEntries?: number;
+  maxBytes?: number;
+  maxEntryBytes?: number;
   defaultTtlSeconds?: number;
   cleanupIntervalSeconds?: number;
   upstashUrl?: string;
@@ -47,6 +53,10 @@ export interface MemoryCacheOptions {
 export class MemoryCache {
   private store = new Map<string, CacheEntry<unknown>>();
   private maxEntries: number;
+  private maxBytes: number;
+  private maxEntryBytes: number;
+  private totalBytes = 0;
+  private oversizedSkipped = 0;
   private defaultTtlSeconds: number;
   private cleanupTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -66,14 +76,20 @@ export class MemoryCache {
   private l2Errors = 0;
   private inflight = new Map<string, Promise<unknown>>();
 
-  constructor(options: number | MemoryCacheOptions = 3000) {
+  constructor(options: number | MemoryCacheOptions = 1000) {
     if (typeof options === "number") {
-      this.maxEntries = Number.isFinite(options) && options > 0 ? Math.floor(options) : 3000;
+      this.maxEntries = Number.isFinite(options) && options > 0 ? Math.floor(options) : 1000;
+      this.maxBytes = 32 * 1024 * 1024;
+      this.maxEntryBytes = 512 * 1024;
       this.defaultTtlSeconds = 60;
     } else {
-      const rawMax = options.maxEntries ?? 3000;
+      const rawMax = options.maxEntries ?? 1000;
+      const rawMaxBytes = options.maxBytes ?? 32 * 1024 * 1024;
+      const rawMaxEntryBytes = options.maxEntryBytes ?? 512 * 1024;
       const rawTtl = options.defaultTtlSeconds ?? 60;
-      this.maxEntries = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 3000;
+      this.maxEntries = Number.isFinite(rawMax) && rawMax > 0 ? Math.floor(rawMax) : 1000;
+      this.maxBytes = Number.isFinite(rawMaxBytes) && rawMaxBytes > 0 ? Math.floor(rawMaxBytes) : 0;
+      this.maxEntryBytes = Number.isFinite(rawMaxEntryBytes) && rawMaxEntryBytes > 0 ? Math.floor(rawMaxEntryBytes) : 0;
       this.defaultTtlSeconds = Number.isFinite(rawTtl) && rawTtl > 0 ? rawTtl : 60;
       this.disableL2 = Boolean(options.disableL2);
       this.upstashUrl = options.upstashUrl || process.env.UPSTASH_REDIS_REST_URL || null;
@@ -197,6 +213,93 @@ export class MemoryCache {
   // Core L1 Operations (Synchronous, Sub-Millisecond)
   // ───────────────────────────────────────────────────────────────────────────
 
+  private estimateValueBytes(value: unknown, depth = 0, seen?: Set<object>): number {
+    if (value === null || value === undefined) return 8;
+    const t = typeof value;
+    if (t === "string") return (value as string).length * 2 + 24;
+    if (t === "number" || t === "boolean") return 8;
+    if (value instanceof Date) return 32;
+    if (t !== "object" || depth >= 6) return 64;
+
+    const obj = value as object;
+    const visited = seen ?? new Set<object>();
+    if (visited.has(obj)) return 16;
+    visited.add(obj);
+
+    if (Array.isArray(obj)) {
+      const sampleCount = Math.min(obj.length, 100);
+      let sum = 32;
+      for (let i = 0; i < sampleCount; i++) {
+        sum += this.estimateValueBytes(obj[i], depth + 1, visited);
+      }
+      if (obj.length > sampleCount && sampleCount > 0) {
+        sum = Math.round((sum / sampleCount) * obj.length);
+      }
+      return sum;
+    }
+
+    const keys = Object.keys(obj as Record<string, unknown>);
+    const sampleCount = Math.min(keys.length, 60);
+    let sum = 48;
+    for (let i = 0; i < sampleCount; i++) {
+      const k = keys[i];
+      sum += k.length * 2 + 16 + this.estimateValueBytes((obj as Record<string, unknown>)[k], depth + 1, visited);
+    }
+    if (keys.length > sampleCount && sampleCount > 0) {
+      sum = Math.round((sum / sampleCount) * keys.length);
+    }
+    return sum;
+  }
+
+  private estimateEntryBytes(key: string, value: unknown): number {
+    return key.length * 2 + 64 + this.estimateValueBytes(value);
+  }
+
+  private deleteEntry(key: string): boolean {
+    const existing = this.store.get(key);
+    if (!existing) return false;
+    this.store.delete(key);
+    this.totalBytes = Math.max(0, this.totalBytes - existing.sizeBytes);
+    return true;
+  }
+
+  private writeL1(key: string, value: unknown, expiresAt: number, createdAt: number): boolean {
+    const sizeBytes = this.estimateEntryBytes(key, value);
+    if (this.maxEntryBytes > 0 && sizeBytes > this.maxEntryBytes) {
+      this.deleteEntry(key);
+      this.oversizedSkipped++;
+      return false;
+    }
+
+    this.deleteEntry(key);
+
+    if (
+      this.store.size >= this.maxEntries ||
+      (this.maxBytes > 0 && this.totalBytes + sizeBytes > this.maxBytes)
+    ) {
+      this.cleanExpired();
+      while (
+        this.store.size > 0 &&
+        (this.store.size >= this.maxEntries ||
+          (this.maxBytes > 0 && this.totalBytes + sizeBytes > this.maxBytes))
+      ) {
+        const oldestKey = this.store.keys().next().value;
+        if (oldestKey === undefined) break;
+        this.deleteEntry(oldestKey);
+        this.evictions++;
+      }
+    }
+
+    this.store.set(key, {
+      value,
+      expiresAt,
+      createdAt,
+      sizeBytes,
+    });
+    this.totalBytes += sizeBytes;
+    return true;
+  }
+
   get<T>(key: string): T | null {
     const entry = this.store.get(key);
     if (!entry) {
@@ -205,7 +308,7 @@ export class MemoryCache {
     }
 
     if (Date.now() > entry.expiresAt) {
-      this.store.delete(key);
+      this.deleteEntry(key);
       this.expiredCleaned++;
       this.misses++;
       return null;
@@ -224,7 +327,7 @@ export class MemoryCache {
     if (!entry) return false;
 
     if (Date.now() > entry.expiresAt) {
-      this.store.delete(key);
+      this.deleteEntry(key);
       this.expiredCleaned++;
       return false;
     }
@@ -245,26 +348,9 @@ export class MemoryCache {
 
     this.inflight.delete(key);
 
-    // 1. Write to L1 Memory
-    if (this.store.has(key)) {
-      this.store.delete(key);
-    } else if (this.store.size >= this.maxEntries) {
-      this.cleanExpired();
-      if (this.store.size >= this.maxEntries) {
-        const oldestKey = this.store.keys().next().value;
-        if (oldestKey !== undefined) {
-          this.store.delete(oldestKey);
-          this.evictions++;
-        }
-      }
-    }
-
+    // 1. Write to L1 Memory (respecting maxEntries and maxBytes caps)
     const now = Date.now();
-    this.store.set(key, {
-      value,
-      expiresAt: now + ttl * 1000,
-      createdAt: now,
-    });
+    this.writeL1(key, value, now + ttl * 1000, now);
 
     // 2. Asynchronous write-through to L2 Distributed Redis
     if (this.isL2Configured()) {
@@ -340,18 +426,7 @@ export class MemoryCache {
 
           const ttlMs = pttl > 0 ? pttl : this.defaultTtlSeconds * 1000;
           const now = Date.now();
-          if (this.store.size >= this.maxEntries && !this.store.has(key)) {
-            const oldestKey = this.store.keys().next().value;
-            if (oldestKey !== undefined) {
-              this.store.delete(oldestKey);
-              this.evictions++;
-            }
-          }
-          this.store.set(key, {
-            value: parsed,
-            expiresAt: now + ttlMs,
-            createdAt: now,
-          });
+          this.writeL1(key, parsed, now + ttlMs, now);
           this.l2Hits++;
           return parsed;
         } else {
@@ -411,7 +486,7 @@ export class MemoryCache {
 
   invalidate(key: string): boolean {
     this.inflight.delete(key);
-    const deleted = this.store.delete(key);
+    const deleted = this.deleteEntry(key);
 
     // Asynchronous L2 invalidation
     if (this.isL2Configured()) {
@@ -425,7 +500,7 @@ export class MemoryCache {
     let count = 0;
     for (const key of this.store.keys()) {
       if (key.startsWith(prefix)) {
-        this.store.delete(key);
+        this.deleteEntry(key);
         count++;
       }
     }
@@ -477,7 +552,7 @@ export class MemoryCache {
 
     const now = Date.now();
     if (now > entry.expiresAt) {
-      this.store.delete(key);
+      this.deleteEntry(key);
       this.expiredCleaned++;
       return -1;
     }
@@ -490,7 +565,7 @@ export class MemoryCache {
     let cleaned = 0;
     for (const [key, entry] of this.store.entries()) {
       if (now > entry.expiresAt) {
-        this.store.delete(key);
+        this.deleteEntry(key);
         cleaned++;
       }
     }
@@ -501,6 +576,7 @@ export class MemoryCache {
   clear(): void {
     this.store.clear();
     this.inflight.clear();
+    this.totalBytes = 0;
   }
 
   size(): number {
@@ -511,6 +587,9 @@ export class MemoryCache {
     return {
       size: this.store.size,
       maxEntries: this.maxEntries,
+      bytesUsed: this.totalBytes,
+      maxBytes: this.maxBytes,
+      oversizedSkipped: this.oversizedSkipped,
       hits: this.hits,
       misses: this.misses,
       evictions: this.evictions,
@@ -530,6 +609,7 @@ export class MemoryCache {
     }
     this.store.clear();
     this.inflight.clear();
+    this.totalBytes = 0;
   }
 }
 
@@ -553,7 +633,9 @@ if (existingCache && existingCache instanceof MemoryCache) {
     existingCache.destroy();
   }
   serverCacheInstance = new MemoryCache({
-    maxEntries: 4000,
+    maxEntries: 1000,
+    maxBytes: 32 * 1024 * 1024, // 32 MB L1 heap cap
+    maxEntryBytes: 512 * 1024,  // Skip >512 KB entries in L1 RAM
     defaultTtlSeconds: 60,
     cleanupIntervalSeconds: 60,
   });

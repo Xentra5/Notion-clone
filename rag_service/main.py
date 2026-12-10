@@ -1,4 +1,11 @@
 import os
+
+# Bound native BLAS / PyTorch / HuggingFace Rust tokenizer threads BEFORE importing ML libs
+os.environ.setdefault("OMP_NUM_THREADS", "2")
+os.environ.setdefault("MKL_NUM_THREADS", "2")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 import re
 import ast
 import uuid
@@ -155,23 +162,63 @@ def _resolve_trusted_nextjs_url(requested_url: str) -> str:
 
 # Global mutex lock to ensure SQLite write serialization
 db_lock = threading.Lock()
+_vector_store_init_lock = threading.Lock()
 
 # ─── Lazy Vector Store Setup ───────────────────────────────────────────────────
 CHROMA_DIR = os.path.join(os.path.dirname(__file__), "chroma_db")
+CHROMA_GEMINI_DIR = os.path.join(os.path.dirname(__file__), "chroma_db_gemini")
 os.makedirs(CHROMA_DIR, exist_ok=True)
+os.makedirs(CHROMA_GEMINI_DIR, exist_ok=True)
 
 _embedding_model = None
 _vector_store = None
 
+
 def get_vector_store():
     global _embedding_model, _vector_store
     if _vector_store is None:
-        with db_lock:
+        with _vector_store_init_lock:
             if _vector_store is None:
-                print("[RAG] 🧠 Loading SentenceTransformer embedding model (all-MiniLM-L6-v2) on demand...")
-                from langchain_community.embeddings import HuggingFaceEmbeddings
                 from langchain_community.vectorstores import Chroma
-                _embedding_model = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+
+                provider = os.getenv("RAG_EMBEDDING_PROVIDER", "auto").strip().lower()
+                api_key = (os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip()
+                use_gemini = bool(api_key) and provider in ("auto", "gemini")
+
+                if use_gemini:
+                    try:
+                        from langchain_google_genai import GoogleGenerativeAIEmbeddings
+
+                        emb_model_name = os.getenv("GEMINI_EMBEDDING_MODEL", "models/gemini-embedding-001")
+                        _embedding_model = GoogleGenerativeAIEmbeddings(
+                            model=emb_model_name,
+                            google_api_key=api_key,
+                            output_dimensionality=384,
+                        )
+                        _vector_store = Chroma(
+                            collection_name="notion_workspace_gemini",
+                            embedding_function=_embedding_model,
+                            persist_directory=CHROMA_GEMINI_DIR,
+                        )
+                        print(f"[RAG] ✅ ChromaDB initialized with low-RAM Gemini embeddings ({emb_model_name}).")
+                        return _vector_store
+                    except Exception as e:
+                        print(f"[RAG] Gemini embeddings unavailable ({e}); falling back to local embeddings.")
+
+                print("[RAG] 🧠 Loading SentenceTransformer embedding model (all-MiniLM-L6-v2) on demand...")
+                try:
+                    import torch
+
+                    torch.set_num_threads(min(2, os.cpu_count() or 2))
+                    torch.set_grad_enabled(False)
+                except Exception:
+                    pass
+                from langchain_community.embeddings import HuggingFaceEmbeddings
+
+                _embedding_model = HuggingFaceEmbeddings(
+                    model_name="all-MiniLM-L6-v2",
+                    model_kwargs={"device": "cpu"},
+                )
                 _vector_store = Chroma(
                     collection_name="notion_workspace",
                     embedding_function=_embedding_model,
@@ -219,8 +266,41 @@ class TTLCache:
         with self._lock:
             self._cache.clear()
 
-query_cache = TTLCache(maxsize=1000, ttl_seconds=120)
-indexed_page_hashes: Dict[str, str] = {}
+class BoundedHashCache:
+    """Thread-safe LRU dict keeping page content hashes bounded in RAM."""
+
+    def __init__(self, maxsize: int = 500):
+        self.maxsize = maxsize
+        self._data: OrderedDict[str, str] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def get(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        with self._lock:
+            val = self._data.get(key)
+            if val is None:
+                return default
+            self._data.move_to_end(key)
+            return val
+
+    def __setitem__(self, key: str, value: str) -> None:
+        with self._lock:
+            if key in self._data:
+                self._data.move_to_end(key)
+            elif len(self._data) >= self.maxsize:
+                self._data.popitem(last=False)
+            self._data[key] = value
+
+    def pop(self, key: str, default: Optional[str] = None) -> Optional[str]:
+        with self._lock:
+            return self._data.pop(key, default)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+
+query_cache = TTLCache(maxsize=200, ttl_seconds=120)
+indexed_page_hashes = BoundedHashCache(maxsize=500)
 _http_session_singleton = None
 _http_session_lock = threading.Lock()
 

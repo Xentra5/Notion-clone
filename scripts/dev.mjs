@@ -30,27 +30,33 @@ function start(command, args, options = {}) {
   return child;
 }
 
-console.log(`[dev] Starting RAG service with ${pythonCommand}...`);
-const rag = start(pythonCommand, [
+const useRagReload = process.env.RAG_RELOAD === "1";
+console.log(`[dev] Starting RAG service (${useRagReload ? "reload" : "low-RAM single-process"} mode) with ${pythonCommand}...`);
+const ragArgs = [
   "-m",
   "uvicorn",
   "main:app",
-  "--reload",
-  "--reload-dir",
-  ragDir,
+  ...(useRagReload ? ["--reload", "--reload-dir", ragDir] : []),
   "--host",
   "127.0.0.1",
   "--port",
   "8000",
   "--app-dir",
   ragDir,
-]);
+];
+const rag = start(pythonCommand, ragArgs);
 
 const useTurbopack = process.env.TURBO !== "0";
 const nextModeFlag = useTurbopack ? "--turbopack" : "--webpack";
-console.log(`[dev] Starting Next.js (${nextModeFlag} mode)...`);
+const existingNodeOpts = process.env.NODE_OPTIONS || "";
+const nextNodeOpts = existingNodeOpts.includes("--max-old-space-size")
+  ? existingNodeOpts
+  : `${existingNodeOpts} --max-old-space-size=1024`.trim();
+console.log(`[dev] Starting Next.js (${nextModeFlag} mode, max-old-space=1024MB)...`);
 const nextBin = resolve(root, "node_modules", "next", "dist", "bin", "next");
-const next = start(process.execPath, [nextBin, "dev", nextModeFlag]);
+const next = start(process.execPath, [nextBin, "dev", nextModeFlag], {
+  env: { ...process.env, NODE_OPTIONS: nextNodeOpts },
+});
 
 function stop() {
   if (shuttingDown) return;
