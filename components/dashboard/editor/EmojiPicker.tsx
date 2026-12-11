@@ -321,41 +321,41 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
         <button
           type="button"
           onClick={() => setActiveTab("logos")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+          className={`flex-[1.45] flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "logos"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
           <span>Logos & Tech</span>
-          <span className="text-[10px] text-muted-foreground/70 ml-0.5">({MODERN_LOGOS.length})</span>
+          <span className="text-[10px] text-muted-foreground/70">({MODERN_LOGOS.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("icons")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "icons"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Shapes className="h-3.5 w-3.5 text-blue-500" />
+          <Shapes className="h-3.5 w-3.5 shrink-0 text-blue-500" />
           <span>Icons</span>
-          <span className="text-[10px] text-muted-foreground/70 ml-0.5">({MODERN_ICONS.length})</span>
+          <span className="text-[10px] text-muted-foreground/70">({MODERN_ICONS.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("emojis")}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-2 rounded-lg text-xs font-medium transition cursor-pointer ${
+          className={`flex-[0.85] flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "emojis"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Smile className="h-3.5 w-3.5 text-emerald-500" />
+          <Smile className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
           <span>Emojis</span>
         </button>
       </div>
