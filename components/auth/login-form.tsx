@@ -7,7 +7,6 @@ import { signIn, useSession } from "next-auth/react";
 import {
   AlertCircle,
   Building2,
-  ChevronDown,
   Eye,
   EyeOff,
   Globe2,
@@ -229,23 +228,17 @@ export default function LoginForm() {
 
       {/* Page Footer */}
       <footer className="absolute bottom-4 left-0 right-0 flex items-center justify-between px-6 text-xs text-[#a4a29e]">
-        <button
-          type="button"
-          onClick={() => setMessage("Language selection is coming soon.")}
-          className="flex items-center gap-1.5 transition hover:text-[#37352f]"
-        >
+        <div className="flex items-center gap-1.5 text-[#73726e]">
           <Globe2 size={14} />
           <span>English (US)</span>
-          <ChevronDown size={12} />
-        </button>
-        <button
-          type="button"
+        </div>
+        <Link
+          href="/help"
           aria-label="Help"
-          onClick={() => setMessage("How can we help?")}
           className="flex h-7 w-7 items-center justify-center rounded-full border border-neutral-200 bg-white text-neutral-500 shadow-sm transition hover:bg-neutral-50 hover:text-neutral-800"
         >
           <HelpCircle size={15} />
-        </button>
+        </Link>
       </footer>
     </div>
   );

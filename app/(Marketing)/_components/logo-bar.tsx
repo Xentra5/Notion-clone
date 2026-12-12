@@ -205,7 +205,7 @@ const publicSvgLogos: LogoItem[] = [
     node: (
       <div className="flex h-10 w-10 items-center justify-center p-1 hover:scale-115 transition-transform duration-200 cursor-pointer">
         <Image
-          src="/vercel-fill-svgrepo-com.svg"
+          src="/vercel-svgrepo-com.svg"
           alt="Vercel"
           width={36}
           height={36}

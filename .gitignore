@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+!rag_service/.env.example
 
 # vercel
 .vercel
@@ -44,6 +46,7 @@ next-env.d.ts
 __pycache__/
 *.pyc
 rag_service/chroma_db/
+rag_service/chroma_db_gemini/
 rag_service/venv/
 .venv/
 

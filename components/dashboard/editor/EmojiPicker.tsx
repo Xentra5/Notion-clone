@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Search, X, Shuffle, Sparkles, Shapes, Smile, Layers } from "lucide-react";
-import { MODERN_LOGOS, MODERN_ICONS, ALL_CUSTOM_ICONS } from "../icon-registry";
+import { Search, X, Shuffle, Sparkles, Shapes, Smile, Link2, Upload } from "lucide-react";
+import { MODERN_LOGOS, MODERN_ICONS } from "../icon-registry";
 import { PageIcon } from "../page-icon";
 
 interface EmojiPickerProps {
@@ -174,13 +174,46 @@ interface EmojiDropdownProps {
   onClose: () => void;
 }
 
-type TabType = "logos" | "icons" | "emojis";
+type TabType = "logos" | "icons" | "emojis" | "custom";
+
+const RECENT_ICONS_KEY = "notion_recent_icons";
+const MAX_RECENT_ICONS = 7;
 
 export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [activeTab, setActiveTab] = useState<TabType>("logos");
   const [searchQuery, setSearchQuery] = useState("");
+  const [recentIcons, setRecentIcons] = useState<string[]>([]);
+  const [customUrl, setCustomUrl] = useState("");
+  const [customError, setCustomError] = useState("");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(RECENT_ICONS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setRecentIcons(parsed.filter((v): v is string => typeof v === "string" && v.trim().length > 0).slice(0, MAX_RECENT_ICONS));
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const chooseIcon = (chosen: string) => {
+    try {
+      const next = [chosen, ...recentIcons.filter((item) => item !== chosen)].slice(0, MAX_RECENT_ICONS);
+      setRecentIcons(next);
+      window.localStorage.setItem(RECENT_ICONS_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage errors
+    }
+    onSelect(chosen);
+    onClose();
+  };
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -252,14 +285,51 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
     ];
     const randomIndex = Math.floor(Math.random() * allOptions.length);
     const chosen = allOptions[randomIndex];
-    onSelect(chosen);
-    onClose();
+    chooseIcon(chosen);
   };
 
   // Handle remove icon (revert to default document)
   const handleRemove = () => {
     onSelect("📄");
     onClose();
+  };
+
+  const handleApplyCustomUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = customUrl.trim();
+    if (!trimmed) {
+      setCustomError("Paste an image URL starting with https:// or http://");
+      return;
+    }
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setCustomError("Only http:// or https:// image URLs are allowed");
+      return;
+    }
+    setCustomError("");
+    chooseIcon(trimmed);
+  };
+
+  const handleCustomFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif", "image/x-icon", "image/vnd.microsoft.icon"];
+    if (!allowedTypes.includes(file.type)) {
+      setCustomError("Please upload a PNG, JPG, WebP, GIF, or ICO image");
+      return;
+    }
+    if (file.size > 256 * 1024) {
+      setCustomError("Image must be 256 KB or smaller");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string" && reader.result.startsWith("data:image/")) {
+        setCustomError("");
+        chooseIcon(reader.result);
+      }
+    };
+    reader.onerror = () => setCustomError("Could not read image file");
+    reader.readAsDataURL(file);
   };
 
   return (
@@ -321,27 +391,27 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
         <button
           type="button"
           onClick={() => setActiveTab("logos")}
-          className={`flex-[1.45] flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+          className={`flex-[1.2] flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "logos"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-          <span>Logos & Tech</span>
+          <Sparkles className="h-3 w-3 shrink-0 text-amber-500" />
+          <span>Logos</span>
           <span className="text-[10px] text-muted-foreground/70">({MODERN_LOGOS.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("icons")}
-          className={`flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+          className={`flex-[1.1] flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "icons"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Shapes className="h-3.5 w-3.5 shrink-0 text-blue-500" />
+          <Shapes className="h-3 w-3 shrink-0 text-blue-500" />
           <span>Icons</span>
           <span className="text-[10px] text-muted-foreground/70">({MODERN_ICONS.length})</span>
         </button>
@@ -349,94 +419,87 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
         <button
           type="button"
           onClick={() => setActiveTab("emojis")}
-          className={`flex-[0.85] flex items-center justify-center gap-1 py-1 px-2 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap transition cursor-pointer ${
+          className={`flex-[0.9] flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
             activeTab === "emojis"
               ? "bg-background text-foreground shadow-sm font-semibold"
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Smile className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+          <Smile className="h-3 w-3 shrink-0 text-emerald-500" />
           <span>Emojis</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab("custom")}
+          className={`flex-[0.95] flex items-center justify-center gap-1 py-1 px-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition cursor-pointer ${
+            activeTab === "custom"
+              ? "bg-background text-foreground shadow-sm font-semibold"
+              : "text-muted-foreground hover:text-foreground"
+          }`}
+        >
+          <Link2 className="h-3 w-3 shrink-0 text-purple-500" />
+          <span>Custom</span>
         </button>
       </div>
 
       {/* Content Area */}
       <div className="max-h-64 overflow-y-auto pr-1 space-y-3 scrollbar-thin">
-        {/* LOGOS TAB */}
-        {activeTab === "logos" && (
-          <div className="space-y-1">
-            <div className="text-[10px] font-medium text-muted-foreground px-1 mb-1">
-              Popular Tech & Developer Logos
+        {/* UNIFIED CROSS-TAB SEARCH RESULTS */}
+        {query ? (
+          filteredLogos.length === 0 && filteredIcons.length === 0 && filteredEmojis.length === 0 ? (
+            <div className="py-6 text-center text-xs text-muted-foreground">
+              No logos, icons, or emojis match &quot;{searchQuery}&quot;
             </div>
-            {filteredLogos.length === 0 ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
-                No logos match &quot;{searchQuery}&quot;
-              </div>
-            ) : (
-              <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
-                {filteredLogos.map((logo) => (
-                  <button
-                    key={logo.id}
-                    type="button"
-                    onClick={() => {
-                      onSelect(logo.id);
-                      onClose();
-                    }}
-                    title={logo.name}
-                    className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
-                  >
-                    <div className="w-6 h-6 flex items-center justify-center">
-                      {logo.render({ className: "w-full h-full object-contain" })}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+          ) : (
+            <div className="space-y-3">
+              {filteredLogos.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-muted-foreground px-1">
+                    Logos &amp; Tech ({filteredLogos.length})
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {filteredLogos.map((logo) => (
+                      <button
+                        key={logo.id}
+                        type="button"
+                        onClick={() => chooseIcon(logo.id)}
+                        title={logo.name}
+                        className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                      >
+                        <div className="w-6 h-6 flex items-center justify-center">
+                          {logo.render({ className: "w-full h-full object-contain" })}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-        {/* ICONS TAB */}
-        {activeTab === "icons" && (
-          <div className="space-y-1">
-            <div className="text-[10px] font-medium text-muted-foreground px-1 mb-1">
-              Modern Notion-Style Icons
-            </div>
-            {filteredIcons.length === 0 ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
-                No icons match &quot;{searchQuery}&quot;
-              </div>
-            ) : (
-              <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
-                {filteredIcons.map((icon) => (
-                  <button
-                    key={icon.id}
-                    type="button"
-                    onClick={() => {
-                      onSelect(icon.id);
-                      onClose();
-                    }}
-                    title={icon.name}
-                    className="p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
-                  >
-                    <div className="w-5 h-5 flex items-center justify-center">
-                      {icon.render({ className: "w-full h-full" })}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
+              {filteredIcons.length > 0 && (
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-muted-foreground px-1">
+                    Icons ({filteredIcons.length})
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {filteredIcons.map((icon) => (
+                      <button
+                        key={icon.id}
+                        type="button"
+                        onClick={() => chooseIcon(icon.id)}
+                        title={icon.name}
+                        className="p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                      >
+                        <div className="w-5 h-5 flex items-center justify-center">
+                          {icon.render({ className: "w-full h-full" })}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-        {/* EMOJIS TAB */}
-        {activeTab === "emojis" && (
-          <div className="space-y-3">
-            {filteredEmojis.length === 0 ? (
-              <div className="py-6 text-center text-xs text-muted-foreground">
-                No emojis match &quot;{searchQuery}&quot;
-              </div>
-            ) : (
-              filteredEmojis.map((cat) => (
+              {filteredEmojis.map((cat) => (
                 <div key={cat.name} className="space-y-1">
                   <div className="text-[10px] font-medium text-muted-foreground px-1">
                     {cat.name}
@@ -446,10 +509,7 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
                       <button
                         key={em.char}
                         type="button"
-                        onClick={() => {
-                          onSelect(em.char);
-                          onClose();
-                        }}
+                        onClick={() => chooseIcon(em.char)}
                         title={em.tags.join(", ")}
                         className="text-2xl p-1.5 rounded-lg hover:bg-accent hover:scale-110 active:scale-95 transition flex items-center justify-center aspect-square cursor-pointer select-none"
                       >
@@ -458,9 +518,165 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
                     ))}
                   </div>
                 </div>
-              ))
+              ))}
+            </div>
+          )
+        ) : (
+          <>
+            {/* RECENT ICONS */}
+            {recentIcons.length > 0 && activeTab !== "custom" && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-medium text-muted-foreground px-1">
+                  Recent
+                </div>
+                <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                  {recentIcons.map((item) => (
+                    <button
+                      key={`recent-${item}`}
+                      type="button"
+                      onClick={() => chooseIcon(item)}
+                      title={item}
+                      className="p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                    >
+                      <PageIcon icon={item} className="w-6 h-6 text-xl" />
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
-          </div>
+
+            {/* LOGOS TAB */}
+            {activeTab === "logos" && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-medium text-muted-foreground px-1 mb-1">
+                  Popular Tech &amp; Developer Logos
+                </div>
+                <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                  {MODERN_LOGOS.map((logo) => (
+                    <button
+                      key={logo.id}
+                      type="button"
+                      onClick={() => chooseIcon(logo.id)}
+                      title={logo.name}
+                      className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                    >
+                      <div className="w-6 h-6 flex items-center justify-center">
+                        {logo.render({ className: "w-full h-full object-contain" })}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* ICONS TAB */}
+            {activeTab === "icons" && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-medium text-muted-foreground px-1 mb-1">
+                  Modern Notion-Style Icons
+                </div>
+                <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                  {MODERN_ICONS.map((icon) => (
+                    <button
+                      key={icon.id}
+                      type="button"
+                      onClick={() => chooseIcon(icon.id)}
+                      title={icon.name}
+                      className="p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                    >
+                      <div className="w-5 h-5 flex items-center justify-center">
+                        {icon.render({ className: "w-full h-full" })}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* EMOJIS TAB */}
+            {activeTab === "emojis" && (
+              <div className="space-y-3">
+                {EMOJI_CATEGORIES.map((cat) => (
+                  <div key={cat.name} className="space-y-1">
+                    <div className="text-[10px] font-medium text-muted-foreground px-1">
+                      {cat.name}
+                    </div>
+                    <div className="grid grid-cols-6 sm:grid-cols-7 gap-1">
+                      {cat.emojis.map((em) => (
+                        <button
+                          key={em.char}
+                          type="button"
+                          onClick={() => chooseIcon(em.char)}
+                          title={em.tags.join(", ")}
+                          className="text-2xl p-1.5 rounded-lg hover:bg-accent hover:scale-110 active:scale-95 transition flex items-center justify-center aspect-square cursor-pointer select-none"
+                        >
+                          {em.char}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* CUSTOM URL / UPLOAD TAB */}
+            {activeTab === "custom" && (
+              <div className="space-y-3 p-1">
+                <form onSubmit={handleApplyCustomUrl} className="space-y-2">
+                  <label className="block text-[10px] font-medium text-muted-foreground">
+                    Paste image URL
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="url"
+                      value={customUrl}
+                      onChange={(e) => {
+                        setCustomUrl(e.target.value);
+                        if (customError) setCustomError("");
+                      }}
+                      placeholder="https://example.com/icon.png"
+                      className="flex-1 bg-muted/60 hover:bg-muted/80 focus:bg-background border border-border/60 focus:border-primary/60 rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none transition"
+                    />
+                    <button
+                      type="submit"
+                      className="px-2.5 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition cursor-pointer"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </form>
+
+                {/^https?:\/\//i.test(customUrl.trim()) && (
+                  <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/30 px-2.5 py-2">
+                    <PageIcon icon={customUrl.trim()} className="w-6 h-6" />
+                    <span className="text-[11px] text-muted-foreground truncate">Preview</span>
+                  </div>
+                )}
+
+                <div className="border-t border-border/50 pt-2.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/x-icon"
+                    onChange={handleCustomFileUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-border hover:border-primary/60 hover:bg-accent/50 py-2.5 px-3 text-xs font-medium text-muted-foreground hover:text-foreground transition cursor-pointer"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Upload image (max 256 KB)</span>
+                  </button>
+                </div>
+
+                {customError && (
+                  <p className="text-[11px] text-destructive px-0.5">{customError}</p>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
