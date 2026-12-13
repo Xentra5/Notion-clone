@@ -764,6 +764,7 @@ export default function AgentPage() {
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
+  const speechRecognitionRef = useRef<{ stop: () => void } | null>(null);
   const [showPricing, setShowPricing] = useState(false);
   const [activeMode, setActiveMode] = useState<"fast" | "think" | "deepsearch">("fast");
   const [liveUsage, setLiveUsage] = useState<{ plan: string; aiUsageCount: number } | null>(null);
@@ -1067,6 +1068,9 @@ export default function AgentPage() {
         });
 
         const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `Agent request failed (${res.status})`);
+        }
         const rawAnswer = data.answer;
         const answer = (rawAnswer ? cleanAiText(rawAnswer) : "") || "Request processed.";
 
@@ -1098,14 +1102,16 @@ export default function AgentPage() {
           useWorkspaceStore.getState().refreshPages();
           window.dispatchEvent(new Event("page-updated"));
         }
-      } catch {
+      } catch (error) {
         setHasError(true);
         setMessages((prev) => [
           ...prev,
           {
             id: msgId(),
             role: "assistant",
-            text: "Connection error. Ensure the Python RAG agent service is running on port 8000 (`npm run dev`).",
+            text: error instanceof Error && error.message && !(error instanceof TypeError)
+              ? error.message
+              : "Connection error. Ensure the Python RAG agent service is running on port 8000 (`npm run dev`).",
             timestamp: new Date(),
             mode: activeMode,
           },
@@ -1160,11 +1166,13 @@ export default function AgentPage() {
       return;
     }
     if (isListening) {
+      speechRecognitionRef.current?.stop();
       setIsListening(false);
       return;
     }
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     const r = new SR();
+    speechRecognitionRef.current = r;
     r.continuous = false;
     r.interimResults = true;
     r.lang = "en-US";
@@ -1174,8 +1182,14 @@ export default function AgentPage() {
       for (let i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
       setInput(t);
     };
-    r.onerror = () => setIsListening(false);
-    r.onend = () => setIsListening(false);
+    r.onerror = () => {
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+    };
+    r.onend = () => {
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+    };
     r.start();
   }
 
