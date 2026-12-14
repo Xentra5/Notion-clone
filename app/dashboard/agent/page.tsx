@@ -19,11 +19,9 @@ import {
   Loader2,
   ChevronDown,
   ChevronRight,
-  ChevronUp,
   RotateCcw,
   ArrowUpRight,
   Lock,
-  Crown,
   Copy,
   Check,
   Cpu,
@@ -34,9 +32,8 @@ import {
   Brain,
   Plus,
   Trash2,
-  MessageSquarePlus,
   MessagesSquare,
-  User,
+  Square,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedBotLogo, BotCharacterState } from "@/components/dashboard/animated-bot-logo";
@@ -44,6 +41,15 @@ import { AgentMemoryModal } from "@/components/dashboard/modals/agent-memory-mod
 import { AgentHistoryDrawer } from "@/components/dashboard/modals/agent-history-drawer";
 import { useWorkspaceStore } from "@/store/workspace-store";
 import { cleanAiText } from "@/lib/clean-ai-text";
+import { createPage } from "@/lib/actions/pages";
+import { parseMarkdownToBlocks } from "@/lib/markdown-blocks";
+import { checklistItemToPageBlock } from "@/hooks/use-pages";
+import {
+  appendVoiceTranscript,
+  canSubmitAgentPrompt,
+  derivePageTitleFromAnswer,
+  tokenizeInlineMarkdown,
+} from "@/lib/agent-formatting";
 
 const PricingModal = dynamic(
   () => import("@/components/dashboard/pricing-modal").then((m) => m.PricingModal),
@@ -114,50 +120,6 @@ interface AgentMessage {
   timestamp: Date;
   mode?: "fast" | "think" | "deepsearch";
 }
-
-interface StarterAction {
-  id: string;
-  category: string;
-  icon: any;
-  title: string;
-  prompt: string;
-  description: string;
-}
-
-const STARTER_ACTIONS: StarterAction[] = [
-  {
-    id: "calendar-standup",
-    category: "Calendar",
-    icon: Calendar,
-    title: "Schedule team standup",
-    prompt: "Schedule a team standup tomorrow at 10am with meeting notes",
-    description: "Creates calendar invite & links a new agenda note",
-  },
-  {
-    id: "workspace-search",
-    category: "Workspace RAG",
-    icon: Search,
-    title: "Search workspace notes",
-    prompt: "Search my workspace notes for React performance tips",
-    description: "Semantic search across all your private documents",
-  },
-  {
-    id: "page-roadmap",
-    category: "Page Builder",
-    icon: FileText,
-    title: "Draft Q4 product roadmap",
-    prompt: "Create a new page for my Q4 product roadmap with milestones and key deliverables",
-    description: "Generates structured project specs and task tables",
-  },
-  {
-    id: "web-research",
-    category: "Web Research",
-    icon: Globe,
-    title: "Research Next.js 15 updates",
-    prompt: "Search the web for Next.js 15 features, breaking changes and best practices",
-    description: "Synthesizes real-time documentation with citations",
-  },
-];
 
 const QUICK_CHIPS = [
   { label: "📅 Schedule meeting", text: "Schedule a meeting with the team tomorrow at 2pm" },
@@ -244,7 +206,7 @@ const AGENT_SKILLS: AgentSkill[] = [
     icon: Globe,
     title: "Research the web",
     description: "Find current information and return a concise answer with sources.",
-    samplePrompt: "/search Search the web for Next.js 15 features, breaking changes and best practices",
+    samplePrompt: "/search Search the web for Next.js 16 features, breaking changes and best practices",
   },
 ];
 
@@ -263,24 +225,6 @@ const TOOL_META: Record<string, { label: string; icon: any }> = {
 
 function msgId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-/** Grok-style Minimal Slash Brandmark */
-function GrokMark({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-    >
-      <line x1="5" y1="19" x2="19" y2="5" />
-      <line x1="10" y1="19" x2="19" y2="10" />
-    </svg>
-  );
 }
 
 /** Grok-style Tool Execution / DeepSearch reasoning trace */
@@ -321,6 +265,12 @@ function ToolCallTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
                   <span className="font-semibold text-white">{meta.label}</span>
                   <span className="text-zinc-300 ml-auto font-mono text-xs">{tc.tool}</span>
                 </div>
+                {tc.input && (
+                  <div className="bg-black/40 rounded px-2.5 py-1.5 text-zinc-300 whitespace-pre-wrap leading-relaxed border border-white/10 font-mono text-[11px]">
+                    <span className="text-zinc-500 mr-1.5">input:</span>
+                    {typeof tc.input === "string" ? tc.input : JSON.stringify(tc.input)}
+                  </div>
+                )}
                 {tc.output && (
                   <div className="bg-black/70 rounded p-2.5 text-zinc-200 whitespace-pre-wrap leading-relaxed border border-white/10 font-mono text-xs">
                     {tc.output}
@@ -388,52 +338,117 @@ function FormattedAssistantText({ text }: { text: string }) {
         }
 
         const lines = block.split(/\r?\n/);
+        const renderedLines: React.ReactNode[] = [];
+        for (let lIdx = 0; lIdx < lines.length; lIdx++) {
+          const trimmed = lines[lIdx].trim();
+          if (!trimmed) {
+            renderedLines.push(<div key={lIdx} className="h-2" />);
+            continue;
+          }
+
+          if (trimmed.startsWith("|") && lIdx + 1 < lines.length && /^\|[\s:|-]+\|?$/.test(lines[lIdx + 1].trim())) {
+            const parseRow = (row: string) =>
+              row
+                .trim()
+                .replace(/^\|/, "")
+                .replace(/\|$/, "")
+                .split("|")
+                .map((cell) => cell.trim());
+            const headers = parseRow(trimmed);
+            const rows: string[][] = [];
+            let cursor = lIdx + 2;
+            while (cursor < lines.length && lines[cursor].trim().startsWith("|")) {
+              rows.push(parseRow(lines[cursor]));
+              cursor++;
+            }
+            renderedLines.push(
+              <div key={`table-${lIdx}`} className="my-3 overflow-x-auto rounded-xl border border-white/15 bg-zinc-950/80">
+                <table className="w-full border-collapse text-left text-xs sm:text-sm">
+                  <thead>
+                    <tr className="border-b border-white/15 bg-white/5 text-zinc-200">
+                      {headers.map((h, hIdx) => (
+                        <th key={hIdx} className="px-3 py-2 font-semibold">
+                          {renderInline(h)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((r, rIdx) => (
+                      <tr key={rIdx} className="border-b border-white/5 last:border-b-0 text-zinc-300">
+                        {headers.map((_, cIdx) => (
+                          <td key={cIdx} className="px-3 py-2">
+                            {renderInline(r[cIdx] ?? "")}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+            lIdx = cursor - 1;
+            continue;
+          }
+
+          if (/^#{1,3}\s/.test(trimmed)) {
+            const headingText = trimmed.replace(/^#+\s/, "");
+            renderedLines.push(
+              <h3 key={lIdx} className="text-white font-bold text-base sm:text-lg mt-4 mb-1 border-b border-white/10 pb-1.5">
+                {renderInline(headingText)}
+              </h3>
+            );
+            continue;
+          }
+
+          if (/^>\s?/.test(trimmed)) {
+            renderedLines.push(
+              <blockquote
+                key={lIdx}
+                className="border-l-2 border-indigo-400/60 bg-white/[0.03] pl-3.5 py-1.5 pr-2 rounded-r-lg text-zinc-300 italic text-[14px] sm:text-[15px]"
+              >
+                {renderInline(trimmed.replace(/^>\s?/, ""))}
+              </blockquote>
+            );
+            continue;
+          }
+
+          if (/^[-*•]\s/.test(trimmed)) {
+            renderedLines.push(
+              <div key={lIdx} className="flex gap-3 items-start pl-1">
+                <span className="text-zinc-300 font-bold text-lg leading-tight shrink-0 mt-0.5">•</span>
+                <span className="flex-1 text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
+                  {renderInline(trimmed.replace(/^[-*•]\s/, ""))}
+                </span>
+              </div>
+            );
+            continue;
+          }
+
+          if (/^\d+\.\s/.test(trimmed)) {
+            const num = trimmed.match(/^(\d+\.)/)?.[1];
+            renderedLines.push(
+              <div key={lIdx} className="flex gap-2.5 items-start pl-1">
+                <span className="text-white font-bold text-[15px] sm:text-[16px] shrink-0 mt-0.5 font-sans">
+                  {num}
+                </span>
+                <span className="flex-1 text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
+                  {renderInline(trimmed.replace(/^\d+\.\s/, ""))}
+                </span>
+              </div>
+            );
+            continue;
+          }
+
+          renderedLines.push(
+            <p key={lIdx} className="text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
+              {renderInline(trimmed)}
+            </p>
+          );
+        }
         return (
           <div key={idx} className="space-y-2">
-            {lines.map((line, lIdx) => {
-              const trimmed = line.trim();
-              if (!trimmed) return <div key={lIdx} className="h-2" />;
-
-              if (/^#{1,3}\s/.test(trimmed)) {
-                const headingText = trimmed.replace(/^#+\s/, "");
-                return (
-                  <h3 key={lIdx} className="text-white font-bold text-base sm:text-lg mt-4 mb-1 border-b border-white/10 pb-1.5">
-                    {headingText}
-                  </h3>
-                );
-              }
-
-              if (/^[-*•]\s/.test(trimmed)) {
-                return (
-                  <div key={lIdx} className="flex gap-3 items-start pl-1">
-                    <span className="text-zinc-300 font-bold text-lg leading-tight shrink-0 mt-0.5">•</span>
-                    <span className="flex-1 text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
-                      {renderInline(trimmed.replace(/^[-*•]\s/, ""))}
-                    </span>
-                  </div>
-                );
-              }
-
-              if (/^\d+\.\s/.test(trimmed)) {
-                const num = trimmed.match(/^(\d+\.)/)?.[1];
-                return (
-                  <div key={lIdx} className="flex gap-2.5 items-start pl-1">
-                    <span className="text-white font-bold text-[15px] sm:text-[16px] shrink-0 mt-0.5 font-sans">
-                      {num}
-                    </span>
-                    <span className="flex-1 text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
-                      {renderInline(trimmed.replace(/^\d+\.\s/, ""))}
-                    </span>
-                  </div>
-                );
-              }
-
-              return (
-                <p key={lIdx} className="text-[15px] sm:text-[16px] text-zinc-100 leading-relaxed font-normal">
-                  {renderInline(trimmed)}
-                </p>
-              );
-            })}
+            {renderedLines}
           </div>
         );
       })}
@@ -442,23 +457,44 @@ function FormattedAssistantText({ text }: { text: string }) {
 }
 
 function renderInline(str: string): React.ReactNode {
-  const parts = str.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
-  return parts.map((part, i) => {
-    if (part.startsWith("**") && part.endsWith("**")) {
+  const tokens = tokenizeInlineMarkdown(str);
+  return tokens.map((token, i) => {
+    if (token.type === "bold") {
       return (
         <strong key={i} className="text-white font-bold">
-          {part.slice(2, -2)}
+          {token.value}
         </strong>
       );
     }
-    if (part.startsWith("`") && part.endsWith("`")) {
+    if (token.type === "italic") {
+      return (
+        <em key={i} className="italic text-zinc-200">
+          {token.value}
+        </em>
+      );
+    }
+    if (token.type === "code") {
       return (
         <code key={i} className="bg-zinc-800 text-zinc-100 px-2 py-0.5 rounded text-sm font-mono border border-white/10">
-          {part.slice(1, -1)}
+          {token.value}
         </code>
       );
     }
-    return part;
+    if (token.type === "link") {
+      const isExternal = /^https?:\/\//i.test(token.href);
+      return (
+        <a
+          key={i}
+          href={token.href}
+          target={isExternal ? "_blank" : undefined}
+          rel={isExternal ? "noopener noreferrer" : undefined}
+          className="text-sky-400 hover:text-sky-300 underline decoration-sky-400/50 underline-offset-2 transition"
+        >
+          {token.label}
+        </a>
+      );
+    }
+    return token.value;
   });
 }
 
@@ -466,13 +502,18 @@ function AssistantMessage({
   msg,
   personaName = "Notion Agent",
   onOpenMemory,
+  onRetry,
+  onSaveAsPage,
 }: {
   msg: AgentMessage;
   personaName?: string;
   onOpenMemory?: () => void;
+  onRetry?: () => void;
+  onSaveAsPage?: (text: string) => Promise<void>;
 }) {
   const router = useRouter();
   const [copied, setCopied] = useState(false);
+  const [savingPage, setSavingPage] = useState(false);
   const isErrorMsg =
     msg.text.toLowerCase().includes("connection error") ||
     msg.text.toLowerCase().includes("failed to fetch") ||
@@ -483,6 +524,16 @@ function AssistantMessage({
     setCopied(true);
     toast.success("Response copied to clipboard");
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleSaveAsPage = async () => {
+    if (!onSaveAsPage || savingPage) return;
+    setSavingPage(true);
+    try {
+      await onSaveAsPage(msg.text);
+    } finally {
+      setSavingPage(false);
+    }
   };
 
   const hasCalendarAction = msg.toolCalls?.some(
@@ -565,7 +616,7 @@ function AssistantMessage({
         <FormattedAssistantText text={msg.text} />
 
         {/* Action bar */}
-        <div className="flex items-center gap-2 mt-2.5 pt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className={`flex flex-wrap items-center gap-2 mt-2.5 pt-1 transition-opacity ${isErrorMsg ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100"}`}>
           <button
             onClick={copyFull}
             className="flex items-center gap-1.5 text-xs text-zinc-200 hover:text-white transition px-3 py-1 rounded-md bg-zinc-900 border border-white/15 hover:bg-zinc-800 font-medium shadow-xs"
@@ -574,6 +625,29 @@ function AssistantMessage({
             {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5 text-zinc-300" />}
             <span>{copied ? "Copied" : "Copy"}</span>
           </button>
+
+          {onSaveAsPage && !isErrorMsg && (
+            <button
+              onClick={handleSaveAsPage}
+              disabled={savingPage}
+              className="flex items-center gap-1.5 text-xs text-zinc-200 hover:text-white transition px-3 py-1 rounded-md bg-zinc-900 border border-white/15 hover:bg-zinc-800 font-medium shadow-xs disabled:opacity-50"
+              title="Save this response as a new workspace page"
+            >
+              {savingPage ? <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-400" /> : <FilePlus className="h-3.5 w-3.5 text-emerald-400" />}
+              <span>{savingPage ? "Saving..." : "Save as Page"}</span>
+            </button>
+          )}
+
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className="flex items-center gap-1.5 text-xs text-zinc-200 hover:text-white transition px-3 py-1 rounded-md bg-zinc-900 border border-white/15 hover:bg-zinc-800 font-medium shadow-xs"
+              title="Retry prompt"
+            >
+              <RotateCcw className="h-3.5 w-3.5 text-zinc-300" />
+              <span>Retry</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
@@ -759,12 +833,15 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
 }
 
 export default function AgentPage() {
+  const router = useRouter();
   const { data: session, update } = useSession();
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const speechRecognitionRef = useRef<{ stop: () => void } | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const voiceBaseInputRef = useRef("");
   const [showPricing, setShowPricing] = useState(false);
   const [activeMode, setActiveMode] = useState<"fast" | "think" | "deepsearch">("fast");
   const [liveUsage, setLiveUsage] = useState<{ plan: string; aiUsageCount: number } | null>(null);
@@ -973,6 +1050,10 @@ export default function AgentPage() {
   useEffect(() => {
     refreshUsage();
     fetchSessions(true);
+    return () => {
+      abortControllerRef.current?.abort();
+      speechRecognitionRef.current?.stop();
+    };
   }, [refreshUsage, fetchSessions]);
 
   useEffect(() => {
@@ -988,10 +1069,41 @@ export default function AgentPage() {
     e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
   }
 
-  const sendMessage = useCallback(
+  const stopGeneration = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
+
+  const saveResponseAsPage = useCallback(
     async (text: string) => {
+      try {
+        const cleaned = cleanAiText(text);
+        const title = derivePageTitleFromAnswer(cleaned);
+        const blocks = parseMarkdownToBlocks(cleaned).map(checklistItemToPageBlock);
+        const created = await createPage({
+          title,
+          icon: "✨",
+          blocks,
+        });
+        useWorkspaceStore.getState().refreshPages();
+        window.dispatchEvent(new Event("page-updated"));
+        toast.success(`Saved "${created.title}" to workspace`, {
+          action: {
+            label: "Open",
+            onClick: () => router.push(`/dashboard/${created._id}`),
+          },
+        });
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to save page");
+      }
+    },
+    [router]
+  );
+
+  const sendMessage = useCallback(
+    async (text: string, options?: { skipSkillPrefixes?: boolean }) => {
       const trimmed = text.trim();
-      if ((!trimmed && selectedSkills.length === 0) || isLoading) return;
+      const useSkillPrefixes = !options?.skipSkillPrefixes && selectedSkills.length > 0;
+      if ((!trimmed && !useSkillPrefixes) || isLoading) return;
 
       if (isLimitReached) {
         setHasError(true);
@@ -1000,9 +1112,11 @@ export default function AgentPage() {
       }
 
       // Prepend selected tool blocks
-      const toolPrefixes = selectedSkills
-        .map((id) => AGENT_SKILLS.find((s) => s.id === id)?.prefix || "")
-        .join("");
+      const toolPrefixes = useSkillPrefixes
+        ? selectedSkills
+            .map((id) => AGENT_SKILLS.find((s) => s.id === id)?.prefix || "")
+            .join("")
+        : "";
       const fullMessage = toolPrefixes ? `${toolPrefixes}${trimmed}` : trimmed;
 
       const userMsg: AgentMessage = {
@@ -1014,39 +1128,20 @@ export default function AgentPage() {
       };
 
       setMessages((prev) => [...prev, userMsg]);
-      setInput("");
-      setSelectedSkills([]);
+      if (!options?.skipSkillPrefixes) {
+        setInput("");
+        setSelectedSkills([]);
+        if (inputRef.current) {
+          inputRef.current.style.height = "auto";
+        }
+      }
       setIsLoading(true);
       setHasError(false);
 
-      if (inputRef.current) {
-        inputRef.current.style.height = "auto";
-      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
       try {
-        const planRes = await fetch("/api/user/plan", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "incrementAiUsage" }),
-        });
-
-        if (!planRes.ok) {
-          const planData = await planRes.json().catch(() => ({}));
-          if (planData.limitReached) {
-            setLiveUsage({ plan: planData.plan || "free", aiUsageCount: planData.aiUsageCount || 3 });
-            await update();
-            setHasError(true);
-            setShowPricing(true);
-            setIsLoading(false);
-            return;
-          }
-        } else {
-          const planData = await planRes.json().catch(() => ({}));
-          if (typeof planData.aiUsageCount === "number") {
-            setLiveUsage({ plan: planData.plan || plan, aiUsageCount: planData.aiUsageCount });
-          }
-        }
-
         // Augment prompt context if DeepSearch or Think mode is toggled (preserving selected skill prefixes)
         let queryMessage = fullMessage;
         if (activeMode === "deepsearch") {
@@ -1058,6 +1153,7 @@ export default function AgentPage() {
         const res = await fetch("/api/ai/agent", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             message: queryMessage,
             sessionId: currentSessionId,
@@ -1068,9 +1164,18 @@ export default function AgentPage() {
         });
 
         const data = await res.json().catch(() => ({}));
+        if (res.status === 403 && data.quotaExceeded) {
+          setLiveUsage({ plan: "free", aiUsageCount: FREE_LIMIT });
+          await update();
+          setHasError(true);
+          setShowPricing(true);
+          return;
+        }
         if (!res.ok) {
           throw new Error(data.error || `Agent request failed (${res.status})`);
         }
+
+        await refreshUsage();
         const rawAnswer = data.answer;
         const answer = (rawAnswer ? cleanAiText(rawAnswer) : "") || "Request processed.";
 
@@ -1103,6 +1208,19 @@ export default function AgentPage() {
           window.dispatchEvent(new Event("page-updated"));
         }
       } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: msgId(),
+              role: "assistant",
+              text: "Generation stopped.",
+              timestamp: new Date(),
+              mode: activeMode,
+            },
+          ]);
+          return;
+        }
         setHasError(true);
         setMessages((prev) => [
           ...prev,
@@ -1117,11 +1235,27 @@ export default function AgentPage() {
           },
         ]);
       } finally {
+        if (abortControllerRef.current === controller) {
+          abortControllerRef.current = null;
+        }
         setIsLoading(false);
         inputRef.current?.focus();
       }
     },
-    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, plan, fetchSessions]
+    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage]
+  );
+
+  const retryFromIndex = useCallback(
+    (assistantIndex: number) => {
+      if (isLoading) return;
+      for (let i = assistantIndex - 1; i >= 0; i--) {
+        if (messages[i]?.role === "user") {
+          void sendMessage(messages[i].text, { skipSkillPrefixes: true });
+          return;
+        }
+      }
+    },
+    [isLoading, messages, sendMessage]
   );
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -1173,14 +1307,15 @@ export default function AgentPage() {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     const r = new SR();
     speechRecognitionRef.current = r;
+    voiceBaseInputRef.current = input;
     r.continuous = false;
     r.interimResults = true;
     r.lang = "en-US";
     r.onstart = () => setIsListening(true);
     r.onresult = (e: any) => {
       let t = "";
-      for (let i = e.resultIndex; i < e.results.length; i++) t += e.results[i][0].transcript;
-      setInput(t);
+      for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
+      setInput(appendVoiceTranscript(voiceBaseInputRef.current, t));
     };
     r.onerror = () => {
       speechRecognitionRef.current = null;
@@ -1532,7 +1667,7 @@ export default function AgentPage() {
           </div>
         ) : (
           <div className="space-y-4 pb-6">
-            {messages.map((msg) =>
+            {messages.map((msg, idx) =>
               msg.role === "user" ? (
                 <UserMessage key={msg.id} msg={msg} />
               ) : (
@@ -1541,6 +1676,8 @@ export default function AgentPage() {
                   msg={msg}
                   personaName={currentPersona.name}
                   onOpenMemory={() => setShowMemoryModal(true)}
+                  onRetry={() => retryFromIndex(idx)}
+                  onSaveAsPage={saveResponseAsPage}
                 />
               )
             )}
@@ -1752,15 +1889,26 @@ export default function AgentPage() {
                     </button>
                   )}
 
-                  <button
-                    type="button"
-                    onClick={() => sendMessage(input)}
-                    disabled={!input.trim() || isLoading}
-                    className="h-7 w-7 rounded-lg bg-white hover:bg-zinc-100 text-black flex items-center justify-center transition disabled:opacity-20 disabled:cursor-not-allowed active:scale-95"
-                    title="Send (Enter)"
-                  >
-                    {isLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin text-zinc-800" /> : <Send className="h-3 w-3 text-zinc-900 ml-px" />}
-                  </button>
+                  {isLoading ? (
+                    <button
+                      type="button"
+                      onClick={stopGeneration}
+                      className="h-7 w-7 rounded-lg bg-red-500/90 hover:bg-red-500 text-white flex items-center justify-center transition active:scale-95"
+                      title="Stop generating"
+                    >
+                      <Square className="h-3 w-3 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => sendMessage(input)}
+                      disabled={!canSubmitAgentPrompt(input, selectedSkills.length, isLoading)}
+                      className="h-7 w-7 rounded-lg bg-white hover:bg-zinc-100 text-black flex items-center justify-center transition disabled:opacity-20 disabled:cursor-not-allowed active:scale-95"
+                      title="Send (Enter)"
+                    >
+                      <Send className="h-3 w-3 text-zinc-900 ml-px" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

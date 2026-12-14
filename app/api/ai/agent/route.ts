@@ -108,6 +108,7 @@ export async function POST(request: NextRequest) {
     await connectToDatabase();
 
     // Enforce & atomically increment free-tier quota
+    let incrementedFreeQuota = false;
     const userDoc = await User.findOne({ email: userEmail }).select("plan aiUsageCount").lean();
     if (userDoc && userDoc.plan === "free") {
       const incremented = await User.findOneAndUpdate(
@@ -124,6 +125,7 @@ export async function POST(request: NextRequest) {
           { status: 403 }
         );
       }
+      incrementedFreeQuota = true;
     }
 
     // 4. Fetch persistent user memories
@@ -176,6 +178,13 @@ export async function POST(request: NextRequest) {
     }
 
     const rawAnswer = data?.answer;
+    if (!rawAnswer && incrementedFreeQuota) {
+      // Refund quota when the Python RAG service failed or was unreachable
+      await User.updateOne(
+        { email: userEmail, plan: "free", aiUsageCount: { $gt: 0 } },
+        { $inc: { aiUsageCount: -1 } }
+      ).catch(() => {});
+    }
     const cleanedAnswer =
       (rawAnswer ? cleanAiText(rawAnswer) : "") ||
       "I received your request. Start the Python RAG service (`npm run dev`) to enable autonomous workspace actions.";
