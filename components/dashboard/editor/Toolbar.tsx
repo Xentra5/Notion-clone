@@ -23,6 +23,11 @@ import {
   Paperclip,
   Bookmark,
   Plus,
+  Pencil,
+  GitBranch,
+  Sigma,
+  Globe,
+  LayoutGrid,
 } from "lucide-react";
 import type { BlockType } from "@/hooks/use-pages";
 
@@ -34,11 +39,12 @@ interface SlashMenuItem {
   label: string;
   description?: string;
   shortcut?: string;
+  aliases?: string[];
   icon: React.ComponentType<{ className?: string }>;
   iconColor: string;
 }
 
-const MENU_ITEMS: SlashMenuItem[] = [
+export const MENU_ITEMS: SlashMenuItem[] = [
   // Basic Blocks
   {
     type: "paragraph",
@@ -214,8 +220,54 @@ const MENU_ITEMS: SlashMenuItem[] = [
     category: "Media",
     label: "Web bookmark",
     description: "Save a visual link preview from the web",
+    aliases: ["link", "url"],
     icon: Bookmark,
     iconColor: "text-orange-500 dark:text-orange-400",
+  },
+  {
+    type: "kanban",
+    category: "Media",
+    label: "Board view",
+    description: "Kanban board for task tracking",
+    aliases: ["board", "cards", "kanban"],
+    icon: LayoutGrid,
+    iconColor: "text-blue-500 dark:text-blue-400",
+  },
+  {
+    type: "whiteboard",
+    category: "Media",
+    label: "Whiteboard",
+    description: "Freehand canvas for drawing & sketching",
+    aliases: ["draw", "sketch", "canvas", "freehand", "paint"],
+    icon: Pencil,
+    iconColor: "text-orange-500 dark:text-orange-400",
+  },
+  {
+    type: "mermaid",
+    category: "Media",
+    label: "Diagram",
+    description: "Flowcharts, sequences, Gantt & more",
+    aliases: ["mermaid", "flow", "chart", "diagram", "sequence", "gantt", "er"],
+    icon: GitBranch,
+    iconColor: "text-violet-500 dark:text-violet-400",
+  },
+  {
+    type: "math",
+    category: "Media",
+    label: "Math Equation",
+    description: "LaTeX math rendered beautifully",
+    aliases: ["latex", "equation", "formula", "katex", "math"],
+    icon: Sigma,
+    iconColor: "text-teal-500 dark:text-teal-400",
+  },
+  {
+    type: "iframe_embed",
+    category: "Media",
+    label: "Smart Embed",
+    description: "Embed Figma, YouTube, CodePen, Loom…",
+    aliases: ["embed", "iframe", "figma", "youtube", "codepen", "loom", "google"],
+    icon: Globe,
+    iconColor: "text-sky-500 dark:text-sky-400",
   },
 ];
 
@@ -242,7 +294,8 @@ export function Toolbar({
     (item) =>
       item.label.toLowerCase().includes(searchQuery) ||
       (item.description && item.description.toLowerCase().includes(searchQuery)) ||
-      (item.shortcut && item.shortcut.includes(searchQuery))
+      (item.shortcut && item.shortcut.includes(searchQuery)) ||
+      (item.aliases && item.aliases.some((alias) => alias.toLowerCase().includes(searchQuery)))
   );
 
   const basicBlocks = filteredItems.filter((i) => i.category === "Basic Blocks");

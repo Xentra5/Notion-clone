@@ -17,16 +17,46 @@ import {
   CheckCheck,
   Send,
   Loader2,
+  Bold,
+  Italic,
+  Underline,
+  Strikethrough,
+  Code,
+  Link2,
+  Palette,
 } from "lucide-react";
 import { toast } from "sonner";
+import { isSafeHref } from "@/lib/agent-formatting";
+
+export type InlineFormatCommand =
+  | "bold"
+  | "italic"
+  | "underline"
+  | "strikethrough"
+  | "code"
+  | "link"
+  | "color";
 
 interface InlineAiSelectionMenuProps {
   selectedText: string;
   selectionRect: DOMRect | null;
   onReplaceSelection: (newText: string) => void;
   onInsertBelow: (newText: string) => void;
+  onFormatSelection?: (command: InlineFormatCommand, value?: string) => void;
   onClose: () => void;
 }
+
+const TEXT_COLORS = [
+  { label: "Default", value: "inherit", swatch: "bg-foreground" },
+  { label: "Gray", value: "#9ca3af", swatch: "bg-gray-400" },
+  { label: "Red", value: "#ef4444", swatch: "bg-red-500" },
+  { label: "Orange", value: "#f97316", swatch: "bg-orange-500" },
+  { label: "Amber", value: "#f59e0b", swatch: "bg-amber-500" },
+  { label: "Green", value: "#10b981", swatch: "bg-emerald-500" },
+  { label: "Blue", value: "#3b82f6", swatch: "bg-blue-500" },
+  { label: "Purple", value: "#a855f7", swatch: "bg-purple-500" },
+  { label: "Pink", value: "#ec4899", swatch: "bg-pink-500" },
+];
 
 const TONES = [
   { id: "professional", label: "Professional" },
@@ -53,6 +83,7 @@ export function InlineAiSelectionMenu({
   selectionRect,
   onReplaceSelection,
   onInsertBelow,
+  onFormatSelection,
   onClose,
 }: InlineAiSelectionMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -61,16 +92,20 @@ export function InlineAiSelectionMenu({
   const [isLoading, setIsLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [hasCopied, setHasCopied] = useState(false);
+  const [showColorMenu, setShowColorMenu] = useState(false);
+  const [showLinkInput, setShowLinkInput] = useState(false);
+  const [linkUrl, setLinkUrl] = useState("");
   const [menuPosition, setMenuPosition] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
 
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const savedRangeRef = useRef<Range | null>(null);
 
   // Position the floating menu safely within viewport bounds
   useEffect(() => {
     if (!selectionRect) return;
     const padding = 12;
-    const menuWidth = isOpen ? 380 : 150;
+    const menuWidth = isOpen ? 380 : 410;
     const menuHeight = isOpen ? 320 : 44;
 
     let left = selectionRect.left + selectionRect.width / 2 - menuWidth / 2;
@@ -184,25 +219,166 @@ export function InlineAiSelectionMenu({
       className="animate-in fade-in zoom-in-95 duration-150 select-none font-sans"
     >
       {!isOpen ? (
-        /* Compact Floating Pill */
-        <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-popover/90 dark:bg-neutral-900/90 backdrop-blur-xl border border-border/80 shadow-xl shadow-black/10">
-          <button
-            type="button"
-            onClick={() => setIsOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white shadow-sm hover:shadow transition-all duration-150 cursor-pointer group"
-          >
-            <Sparkles className="h-3.5 w-3.5 group-hover:rotate-12 transition-transform duration-200" />
-            <span>Ask AI</span>
-          </button>
-          <div className="h-4 w-px bg-border/60 mx-0.5" />
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition"
-            title="Dismiss"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
+        /* Compact Formatting + Ask AI Floating Bar */
+        <div className="relative">
+          <div className="flex items-center gap-0.5 p-1 rounded-2xl bg-popover/95 dark:bg-neutral-900/95 backdrop-blur-xl border border-border/80 shadow-xl shadow-black/10">
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setIsOpen(true)}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-purple-500 to-indigo-500 hover:from-purple-600 hover:to-indigo-600 text-white shadow-sm hover:shadow transition-all duration-150 cursor-pointer group"
+            >
+              <Sparkles className="h-3.5 w-3.5 group-hover:rotate-12 transition-transform duration-200" />
+              <span>Ask AI</span>
+            </button>
+
+            {onFormatSelection && (
+              <>
+                <div className="h-4 w-px bg-border/60 mx-1" />
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onFormatSelection("bold")}
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-foreground/10 transition cursor-pointer"
+                  title="Bold"
+                >
+                  <Bold className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onFormatSelection("italic")}
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-foreground/10 transition cursor-pointer"
+                  title="Italic"
+                >
+                  <Italic className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onFormatSelection("underline")}
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-foreground/10 transition cursor-pointer"
+                  title="Underline"
+                >
+                  <Underline className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onFormatSelection("strikethrough")}
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-foreground/10 transition cursor-pointer"
+                  title="Strikethrough"
+                >
+                  <Strikethrough className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => onFormatSelection("code")}
+                  className="p-1.5 rounded-lg text-foreground/80 hover:text-foreground hover:bg-foreground/10 transition cursor-pointer"
+                  title="Inline code"
+                >
+                  <Code className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const sel = window.getSelection();
+                    if (sel && sel.rangeCount > 0) {
+                      savedRangeRef.current = sel.getRangeAt(0).cloneRange();
+                    }
+                  }}
+                  onClick={() => {
+                    setShowColorMenu(false);
+                    setShowLinkInput((prev) => !prev);
+                  }}
+                  className={`p-1.5 rounded-lg transition cursor-pointer ${showLinkInput ? "bg-foreground/15 text-foreground" : "text-foreground/80 hover:text-foreground hover:bg-foreground/10"}`}
+                  title="Add link"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setShowLinkInput(false);
+                    setShowColorMenu((prev) => !prev);
+                  }}
+                  className={`p-1.5 rounded-lg transition cursor-pointer ${showColorMenu ? "bg-foreground/15 text-foreground" : "text-foreground/80 hover:text-foreground hover:bg-foreground/10"}`}
+                  title="Text color"
+                >
+                  <Palette className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+
+            <div className="h-4 w-px bg-border/60 mx-0.5" />
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onClose}
+              className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition cursor-pointer"
+              title="Dismiss"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {showLinkInput && onFormatSelection && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = linkUrl.trim();
+                if (!isSafeHref(trimmed)) {
+                  toast.error("Enter a valid https://, http://, or /path URL");
+                  return;
+                }
+                if (savedRangeRef.current) {
+                  const sel = window.getSelection();
+                  sel?.removeAllRanges();
+                  sel?.addRange(savedRangeRef.current);
+                }
+                onFormatSelection("link", trimmed);
+                setLinkUrl("");
+                setShowLinkInput(false);
+              }}
+              className="mt-1.5 flex items-center gap-1.5 p-1.5 rounded-xl bg-popover/95 dark:bg-neutral-900/95 border border-border/80 shadow-xl"
+            >
+              <input
+                type="text"
+                value={linkUrl}
+                onChange={(e) => setLinkUrl(e.target.value)}
+                placeholder="https://example.com"
+                autoFocus
+                className="flex-1 min-w-[180px] bg-muted/60 border border-border/60 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary"
+              />
+              <button
+                type="submit"
+                className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition cursor-pointer"
+              >
+                Apply
+              </button>
+            </form>
+          )}
+
+          {showColorMenu && onFormatSelection && (
+            <div className="mt-1.5 flex items-center gap-1.5 p-2 rounded-xl bg-popover/95 dark:bg-neutral-900/95 border border-border/80 shadow-xl">
+              {TEXT_COLORS.map((c) => (
+                <button
+                  key={c.label}
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onFormatSelection("color", c.value);
+                    setShowColorMenu(false);
+                  }}
+                  title={c.label}
+                  className={`h-5 w-5 rounded-full ${c.swatch} border border-border hover:scale-110 transition cursor-pointer`}
+                />
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         /* Expanded AI Canvas Copilot Panel */

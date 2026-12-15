@@ -32,9 +32,11 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { checklistItemToPageBlock, type ChecklistItem, type BlockType, type KanbanColumn } from "@/hooks/use-pages";
 import { parseMarkdownToBlocks } from "@/lib/markdown-blocks";
-import { InlineAiSelectionMenu } from "./InlineAiSelectionMenu";
+import { InlineAiSelectionMenu, type InlineFormatCommand } from "./InlineAiSelectionMenu";
 import { InlineAiGenerator } from "./InlineAiGenerator";
 import { useGhostwriter } from "@/hooks/use-ghostwriter";
+import { computeDocumentStats, sanitizeInlineHtml, stripInlineHtml } from "@/lib/editor-utils";
+import { isSafeHref } from "@/lib/agent-formatting";
 import {
   Plus,
   FileText,
@@ -230,33 +232,34 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     }
     for (const item of items) {
       if (!item) continue;
+      const plainText = stripInlineHtml(item.text || "");
       if (item.type === "heading1") {
-        if (item.text?.trim()) lines.push(`\n# ${item.text.trim()}`);
+        if (plainText) lines.push(`\n# ${plainText}`);
       } else if (item.type === "heading2") {
-        if (item.text?.trim()) lines.push(`\n## ${item.text.trim()}`);
+        if (plainText) lines.push(`\n## ${plainText}`);
       } else if (item.type === "heading3" || item.type === "heading4" || item.type === "heading") {
-        if (item.text?.trim()) lines.push(`\n### ${item.text.trim()}`);
+        if (plainText) lines.push(`\n### ${plainText}`);
       } else if (item.type === "bullet") {
-        if (item.text?.trim()) lines.push(`• ${item.text.trim()}`);
+        if (plainText) lines.push(`• ${plainText}`);
       } else if (item.type === "numbered") {
-        if (item.text?.trim()) lines.push(`- ${item.text.trim()}`);
+        if (plainText) lines.push(`- ${plainText}`);
       } else if (item.type === "todo") {
-        if (item.text?.trim()) lines.push(`[${item.checked ? "x" : " "}] ${item.text.trim()}`);
+        if (plainText) lines.push(`[${item.checked ? "x" : " "}] ${plainText}`);
       } else if (item.type === "quote") {
-        if (item.text?.trim()) lines.push(`> ${item.text.trim()}`);
+        if (plainText) lines.push(`> ${plainText}`);
       } else if (item.type === "callout") {
-        if (item.text?.trim()) lines.push(`💡 ${item.text.trim()}`);
+        if (plainText) lines.push(`💡 ${plainText}`);
       } else if (item.type === "toggle") {
-        if (item.text?.trim()) lines.push(`▶ ${item.text.trim()}${item.toggleChildren ? `\n  ${item.toggleChildren}` : ""}`);
+        if (plainText) lines.push(`▶ ${plainText}${item.toggleChildren ? `\n  ${item.toggleChildren}` : ""}`);
       } else if (item.type === "code") {
         if (item.text?.trim()) lines.push(`\`\`\`${item.codeLanguage || ""}\n${item.text.trim()}\n\`\`\``);
       } else if (item.type === "table" && item.tableData && item.tableData.length > 0) {
         const tableStr = item.tableData.map(row => row.join(" | ")).join("\n");
         if (tableStr.trim()) lines.push(`\n[Table]\n${tableStr}`);
       } else if (item.type === "page" || item.type === "link_to_page") {
-        if (item.text?.trim()) lines.push(`📄 Sub-page: ${item.text.trim()}`);
+        if (plainText) lines.push(`📄 Sub-page: ${plainText}`);
       } else {
-        if (item.text?.trim()) lines.push(item.text.trim());
+        if (plainText) lines.push(plainText);
       }
     }
     return lines.join("\n").trim();
@@ -976,12 +979,103 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     if (focusedId) {
       const el = blockRefs.current.get(focusedId);
       if (el) {
-        updateText(focusedId, el.innerText);
+        const hasFormatting = Boolean(
+          el.querySelector("b,strong,i,em,u,s,strike,del,code,a,span,font")
+        );
+        updateText(focusedId, hasFormatting ? sanitizeInlineHtml(el.innerHTML) : el.innerText);
       }
     }
     setSelectionRect(null);
     setSelectedText("");
   }, [focusedId, updateText]);
+
+  const handleFormatSelection = useCallback(
+    (command: InlineFormatCommand, value?: string) => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
+      const range = sel.getRangeAt(0);
+      const containerNode = range.commonAncestorContainer;
+      const hostEl =
+        containerNode instanceof HTMLElement
+          ? containerNode.closest<HTMLElement>("[data-block-id]")
+          : containerNode.parentElement?.closest<HTMLElement>("[data-block-id]");
+      const targetBlockId = hostEl?.dataset.blockId || focusedId;
+
+      if (command === "bold") {
+        document.execCommand("bold");
+      } else if (command === "italic") {
+        document.execCommand("italic");
+      } else if (command === "underline") {
+        document.execCommand("underline");
+      } else if (command === "strikethrough") {
+        document.execCommand("strikeThrough");
+      } else if (command === "color" && value) {
+        document.execCommand("styleWithCSS", false, "true");
+        document.execCommand("foreColor", false, value === "inherit" ? "currentColor" : value);
+      } else if (command === "code") {
+        const existingCode =
+          containerNode instanceof HTMLElement
+            ? containerNode.closest("code")
+            : containerNode.parentElement?.closest("code");
+        if (existingCode && existingCode.parentNode) {
+          const textNode = document.createTextNode(existingCode.textContent || "");
+          existingCode.parentNode.replaceChild(textNode, existingCode);
+        } else {
+          const codeEl = document.createElement("code");
+          codeEl.className = "px-1 py-0.5 rounded bg-muted font-mono text-[0.9em]";
+          codeEl.textContent = sel.toString();
+          range.deleteContents();
+          range.insertNode(codeEl);
+          const nextRange = document.createRange();
+          nextRange.selectNodeContents(codeEl);
+          sel.removeAllRanges();
+          sel.addRange(nextRange);
+        }
+      } else if (command === "link" && value && isSafeHref(value)) {
+        const anchor = document.createElement("a");
+        anchor.href = value;
+        if (/^https?:\/\//i.test(value)) {
+          anchor.target = "_blank";
+          anchor.rel = "noopener noreferrer";
+        }
+        anchor.className = "underline text-primary hover:opacity-80";
+        anchor.textContent = sel.toString();
+        range.deleteContents();
+        range.insertNode(anchor);
+        const nextRange = document.createRange();
+        nextRange.selectNodeContents(anchor);
+        sel.removeAllRanges();
+        sel.addRange(nextRange);
+      }
+
+      if (targetBlockId) {
+        const editable = blockRefs.current.get(targetBlockId);
+        if (editable) {
+          const hasFormatting = Boolean(
+            editable.querySelector("b,strong,i,em,u,s,strike,del,code,a,span,font")
+          );
+          updateText(
+            targetBlockId,
+            hasFormatting ? sanitizeInlineHtml(editable.innerHTML) : editable.innerText
+          );
+        }
+      }
+    },
+    [focusedId, updateText]
+  );
+
+  const documentStats = useMemo(() => computeDocumentStats(items), [items]);
+
+  const handleJumpToHeading = useCallback(
+    (headingId: string) => {
+      const el = blockRefs.current.get(headingId);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      focusBlock(headingId, true);
+    },
+    [focusBlock]
+  );
 
   const handleInsertBelow = useCallback((newText: string) => {
     const parsed = parseMarkdownToBlocks(newText);
@@ -1077,13 +1171,14 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         onPickerClosed={() => setShowCoverPicker(false)}
       />
 
-      {/* Floating Selection AI Menu */}
+      {/* Floating Selection AI & Formatting Menu */}
       {selectionRect && selectedText && (
         <InlineAiSelectionMenu
           selectedText={selectedText}
           selectionRect={selectionRect}
           onReplaceSelection={handleReplaceSelection}
           onInsertBelow={handleInsertBelow}
+          onFormatSelection={handleFormatSelection}
           onClose={() => {
             setSelectionRect(null);
             setSelectedText("");
@@ -1121,6 +1216,10 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
           }}
           saveStatus={saveStatus}
           blockCount={items.filter((item) => item.text.trim() || item.type !== "paragraph").length}
+          wordCount={documentStats.wordCount}
+          readingMinutes={documentStats.readingMinutes}
+          headings={documentStats.headings}
+          onJumpToHeading={handleJumpToHeading}
           isGhostwriterEnabled={isGhostwriterEnabled}
           onToggleGhostwriter={toggleGhostwriter}
         />

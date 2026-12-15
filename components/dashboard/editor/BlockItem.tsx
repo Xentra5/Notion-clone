@@ -4,6 +4,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, useCallback, memo 
 import dynamic from "next/dynamic";
 import type { ChecklistItem, KanbanColumn } from "@/hooks/use-pages";
 import { getPlaceholder } from "./SlashCommandMenu";
+import { hasInlineHtml, sanitizeInlineHtml } from "@/lib/editor-utils";
 import { EmojiDropdown } from "./EmojiPicker";
 import { PageIcon } from "../page-icon";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -156,8 +157,14 @@ export const BlockItem = memo(function BlockItem({
     const typeConverted = prevTypeRef.current !== item.type;
     prevTypeRef.current = item.type;
     if (document.activeElement === el && !typeConverted) return;
-    if (el.innerText !== (item.text || "")) {
-      el.innerText = item.text || "";
+    const value = item.text || "";
+    if (hasInlineHtml(value)) {
+      const safe = sanitizeInlineHtml(value);
+      if (el.innerHTML !== safe) {
+        el.innerHTML = safe;
+      }
+    } else if (el.innerText !== value) {
+      el.innerText = value;
     }
   }, [item.text, item.type]);
 
@@ -174,7 +181,11 @@ export const BlockItem = memo(function BlockItem({
   );
 
   const handleInput = (e: React.FormEvent<HTMLElement>) => {
-    onUpdateText(item.id, (e.target as HTMLElement).innerText);
+    const target = e.target as HTMLElement;
+    const hasFormatting = Boolean(
+      target.querySelector("b,strong,i,em,u,s,strike,del,code,a,span,font")
+    );
+    onUpdateText(item.id, hasFormatting ? sanitizeInlineHtml(target.innerHTML) : target.innerText);
   };
 
   const handleKD = (e: React.KeyboardEvent<HTMLElement>) => {
