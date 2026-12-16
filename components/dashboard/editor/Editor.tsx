@@ -52,6 +52,7 @@ export interface EditorProps {
   initialIcon?: string;
   isAiMeetingNote?: boolean;
   childPages?: Page[];
+  onUserEdit?: () => void;
   onSelectSubPage: (blockId: string, subPageId?: string, title?: string) => void;
 }
 
@@ -65,7 +66,7 @@ function makeBlock(type: BlockType = "paragraph", text = ""): ChecklistItem {
 }
 
 // ── Main Editor ───────────────────────────────────────────────────────────────
-export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, isAiMeetingNote, childPages, onSelectSubPage }: EditorProps) {
+export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, isAiMeetingNote, childPages, onUserEdit, onSelectSubPage }: EditorProps) {
   const router = useRouter();
   const [pageEmoji, setPageEmoji] = useState(initialIcon || "📄");
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
@@ -132,10 +133,15 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
   }, []);
 
-  const { scheduleAutosave, immediatelySave, cancelAutosave, retryAutosave, markDirty } = useAutosave({
+  const { scheduleAutosave, immediatelySave, cancelAutosave, retryAutosave, markDirty: markAutosaveDirty } = useAutosave({
     pageId,
     onStatusChange: setSaveStatus,
   });
+
+  const markDirty = useCallback(() => {
+    markAutosaveDirty();
+    onUserEdit?.();
+  }, [markAutosaveDirty, onUserEdit]);
 
   // Always mark dirty whenever a user interaction mutates editor blocks
   const commitItems = useCallback(
@@ -163,6 +169,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
 
   const handleEmojiChange = useCallback(
     async (newEmoji: string) => {
+      markDirty();
       setPageEmoji(newEmoji);
       setShowEmojiPicker(false);
       if (!pageId) return;
@@ -175,7 +182,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         console.error("Failed to update page icon:", err);
       }
     },
-    [pageId]
+    [pageId, markDirty]
   );
 
   // Slash command menu
@@ -323,6 +330,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
 
   const handleCoverChange = useCallback(
     async (newCoverUrl?: string) => {
+      markDirty();
       setCoverUrl(newCoverUrl);
       if (!pageId) return;
       try {
@@ -331,7 +339,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         console.error("Failed to update cover image:", err);
       }
     },
-    [pageId]
+    [pageId, markDirty]
   );
 
   // Active block focus clears on unmount or blur
@@ -994,6 +1002,16 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
       const sel = window.getSelection();
       if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
       const range = sel.getRangeAt(0);
+      const getBlockId = (node: Node | null) => {
+        const element = node instanceof HTMLElement ? node : node?.parentElement;
+        return element?.closest<HTMLElement>("[data-block-id]")?.dataset.blockId;
+      };
+      const startBlockId = getBlockId(range.startContainer);
+      const endBlockId = getBlockId(range.endContainer);
+      if (startBlockId && endBlockId && startBlockId !== endBlockId) {
+        toast.error("Select text within one block to apply formatting.");
+        return;
+      }
       const containerNode = range.commonAncestorContainer;
       const hostEl =
         containerNode instanceof HTMLElement

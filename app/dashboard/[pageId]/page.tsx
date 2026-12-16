@@ -120,12 +120,14 @@ export default function PageRoute({ params }: PageRouteProps) {
   const { pageId } = use(params);
   const router = useRouter();
   const [page, setPage] = useState<Page | null>(null);
+  const [loadedPageId, setLoadedPageId] = useState<string | null>(null);
   const [childPages, setChildPages] = useState<Page[]>([]);
   const [notFound, setNotFound] = useState(false);
-  // Track whether we've ever loaded content so we can avoid flashing a spinner
-  // when navigating between pages (show stale content until new data arrives).
-  const hasLoadedOnce = useRef(false);
+  const hasUserEditedRef = useRef(false);
 
+  const handleUserEdit = useCallback(() => {
+    hasUserEditedRef.current = true;
+  }, []);
   const fetchChildPages = useCallback(async () => {
     try {
       const all = await getPages();
@@ -138,6 +140,7 @@ export default function PageRoute({ params }: PageRouteProps) {
 
   useEffect(() => {
     let cancelled = false;
+    hasUserEditedRef.current = false;
 
     getPage(
       pageId,
@@ -145,14 +148,14 @@ export default function PageRoute({ params }: PageRouteProps) {
       // Called when IndexedDB had stale data and background revalidation fetched fresh data.
       // Only update the page if the user hasn't already started editing (no dirty state).
       (fresh) => {
-        if (!cancelled) {
+        if (!cancelled && !hasUserEditedRef.current) {
           setPage(fresh);
-          hasLoadedOnce.current = true;
+          setLoadedPageId(pageId);
         }
       }
     )
-      .then((p) => { if (!cancelled) { setPage(p); setNotFound(false); hasLoadedOnce.current = true; } })
-      .catch(() => { if (!cancelled) { setPage(null); setNotFound(true); } });
+      .then((p) => { if (!cancelled) { setPage(p); setLoadedPageId(pageId); setNotFound(false); } })
+      .catch(() => { if (!cancelled) { setPage(null); setLoadedPageId(pageId); setNotFound(true); } });
 
     fetchChildPages();
 
@@ -265,7 +268,7 @@ export default function PageRoute({ params }: PageRouteProps) {
     [pageId, page, router]
   );
 
-  if (notFound) {
+  if (loadedPageId === pageId && notFound) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-8 text-center select-none bg-background">
         <div className="p-4 rounded-2xl bg-foreground/5 text-muted-foreground mb-4">
@@ -286,7 +289,7 @@ export default function PageRoute({ params }: PageRouteProps) {
     );
   }
 
-  if (!page) {
+  if (!page || loadedPageId !== pageId) {
     return (
       <div className="flex-1 flex items-center justify-center">
         <div className="h-6 w-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
@@ -304,6 +307,7 @@ export default function PageRoute({ params }: PageRouteProps) {
       initialIcon={page.icon || "📄"}
       isAiMeetingNote={Boolean(page.isAiMeetingNote)}
       childPages={childPages}
+      onUserEdit={handleUserEdit}
       onSelectSubPage={handleSelectSubPage}
     />
   );

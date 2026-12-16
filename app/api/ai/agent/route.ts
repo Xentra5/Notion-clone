@@ -37,6 +37,7 @@ const RAG_INTERNAL_SECRET = process.env.RAG_INTERNAL_SECRET || "";
 
 interface IncomingBody {
   message?: string;
+  displayMessage?: string;
   sessionId?: string;
   personaId?: string;
   history?: Array<{ role: string; text: string }>;
@@ -73,7 +74,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    const { message, sessionId, personaId = "project_hr", history, mode = "fast" } = body;
+    const { message, displayMessage, sessionId, personaId = "project_hr", history, mode = "fast" } = body;
 
     if (typeof message !== "string" || !message.trim()) {
       return NextResponse.json({ error: "message is required" }, { status: 400 });
@@ -87,6 +88,11 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    const storedMessage =
+      typeof displayMessage === "string" && displayMessage.trim()
+        ? displayMessage.trim().slice(0, MAX_MSG_LEN)
+        : message.trim();
+    const safeMode = mode === "think" || mode === "deepsearch" ? mode : "fast";
 
     // 3b. Deterministic input guardrails (runs before quota increment or LLM calls)
     const inputCheck = checkInputGuardrails(message);
@@ -128,11 +134,24 @@ export async function POST(request: NextRequest) {
       incrementedFreeQuota = true;
     }
 
+    const refundFreeQuota = async () => {
+      if (!incrementedFreeQuota) return;
+      incrementedFreeQuota = false;
+      await User.updateOne(
+        { email: userEmail, plan: "free", aiUsageCount: { $gt: 0 } },
+        { $inc: { aiUsageCount: -1 } }
+      ).catch(() => {});
+    };
+
     // 4. Fetch persistent user memories
     const userMemories = await AgentMemory.find({ userId: userEmail })
       .sort({ createdAt: -1 })
       .limit(15)
-      .lean();
+      .lean()
+      .catch(async (error) => {
+        await refundFreeQuota();
+        throw error;
+      });
 
     const memoryStrings = userMemories.map((m) => sanitizeUntrustedText(m.content, 1000));
 
@@ -164,7 +183,7 @@ export async function POST(request: NextRequest) {
           persona: safePersonaId,
           memories: memoryStrings,
         }),
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
       });
 
       if (agentRes.ok) {
@@ -177,13 +196,15 @@ export async function POST(request: NextRequest) {
       console.warn("[/api/ai/agent] Python service unreachable:", fetchErr);
     }
 
+    if (request.signal.aborted) {
+      await refundFreeQuota();
+      return NextResponse.json({ error: "Request cancelled" }, { status: 499 });
+    }
+
     const rawAnswer = data?.answer;
     if (!rawAnswer && incrementedFreeQuota) {
       // Refund quota when the Python RAG service failed or was unreachable
-      await User.updateOne(
-        { email: userEmail, plan: "free", aiUsageCount: { $gt: 0 } },
-        { $inc: { aiUsageCount: -1 } }
-      ).catch(() => {});
+      await refundFreeQuota();
     }
     const cleanedAnswer =
       (rawAnswer ? cleanAiText(rawAnswer) : "") ||
@@ -228,8 +249,8 @@ export async function POST(request: NextRequest) {
       const userMsg = {
         id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         role: "user" as const,
-        text: message.trim(),
-        mode,
+        text: storedMessage,
+        mode: safeMode,
         timestamp: new Date(),
       };
 
@@ -238,7 +259,7 @@ export async function POST(request: NextRequest) {
         role: "assistant" as const,
         text: answer,
         toolCalls,
-        mode,
+        mode: safeMode,
         timestamp: new Date(),
       };
 
@@ -251,7 +272,7 @@ export async function POST(request: NextRequest) {
           }
         );
       } else {
-        const titleSnippet = message.trim().slice(0, 35) + (message.trim().length > 35 ? "…" : "");
+        const titleSnippet = storedMessage.slice(0, 35) + (storedMessage.length > 35 ? "…" : "");
         const newSession = await AgentSession.create({
           userId: userEmail,
           title: titleSnippet || "New Chat",

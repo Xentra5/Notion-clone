@@ -841,6 +841,8 @@ export default function AgentPage() {
   const [isListening, setIsListening] = useState(false);
   const speechRecognitionRef = useRef<{ stop: () => void } | null>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const operationIdRef = useRef(0);
+  const isBusyRef = useRef(false);
   const voiceBaseInputRef = useRef("");
   const [showPricing, setShowPricing] = useState(false);
   const [activeMode, setActiveMode] = useState<"fast" | "think" | "deepsearch">("fast");
@@ -957,34 +959,42 @@ export default function AgentPage() {
 
   // Load a chat session
   const loadSession = useCallback(async (sessionId: string) => {
+    const operationId = ++operationIdRef.current;
+    abortControllerRef.current?.abort("session-switch");
+    abortControllerRef.current = null;
     try {
+      isBusyRef.current = true;
       setIsLoading(true);
       const res = await fetch(`/api/ai/agent/sessions/${sessionId}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.session) {
-          setCurrentSessionId(data.session._id);
-          currentSessionIdRef.current = data.session._id;
-          if (data.session.personaId) {
-            setSelectedPersona(data.session.personaId);
-          }
-          const loadedMsgs = (data.session.messages || []).map((m: any) => ({
-            id: m.id || msgId(),
-            role: m.role,
-            text: m.role === "assistant" ? cleanAiText(m.text) : m.text,
-            toolCalls: m.toolCalls,
-            mode: m.mode || "fast",
-            timestamp: new Date(m.timestamp || Date.now()),
-          }));
-          setMessages(loadedMsgs);
-          toast.success("Loaded chat session");
-        }
+      if (operationId !== operationIdRef.current) return;
+      if (!res.ok) throw new Error("Failed to load conversation");
+      const data = await res.json();
+      if (!data.session) throw new Error("Conversation data is missing");
+      setCurrentSessionId(data.session._id);
+      currentSessionIdRef.current = data.session._id;
+      if (data.session.personaId) {
+        setSelectedPersona(data.session.personaId);
       }
+      const loadedMsgs = (data.session.messages || []).map((m: any) => ({
+        id: m.id || msgId(),
+        role: m.role,
+        text: m.role === "assistant" ? cleanAiText(m.text) : m.text,
+        toolCalls: m.toolCalls,
+        mode: m.mode || "fast",
+        timestamp: new Date(m.timestamp || Date.now()),
+      }));
+      setMessages(loadedMsgs);
+      toast.success("Loaded chat session");
     } catch {
-      toast.error("Failed to load conversation");
+      if (operationId === operationIdRef.current) {
+        toast.error("Failed to load conversation");
+      }
     } finally {
-      setIsLoading(false);
-      setShowSessionMenu(false);
+      if (operationId === operationIdRef.current) {
+        isBusyRef.current = false;
+        setIsLoading(false);
+        setShowSessionMenu(false);
+      }
     }
   }, []);
 
@@ -1007,7 +1017,13 @@ export default function AgentPage() {
 
   // Start new chat
   const createNewSession = useCallback(() => {
+    operationIdRef.current += 1;
+    abortControllerRef.current?.abort("session-switch");
+    abortControllerRef.current = null;
+    isBusyRef.current = false;
     setCurrentSessionId(null);
+    currentSessionIdRef.current = null;
+    setIsLoading(false);
     setMessages([]);
     setShowSessionMenu(false);
     toast.success("Started a new chat");
@@ -1022,10 +1038,18 @@ export default function AgentPage() {
         if (res.ok) {
           setSessions((prev) => prev.filter((s) => s._id !== sessionId));
           if (currentSessionId === sessionId) {
+            operationIdRef.current += 1;
+            abortControllerRef.current?.abort("session-switch");
+            abortControllerRef.current = null;
+            isBusyRef.current = false;
             setCurrentSessionId(null);
+            currentSessionIdRef.current = null;
+            setIsLoading(false);
             setMessages([]);
           }
           toast.success("Chat deleted");
+        } else {
+          toast.error("Failed to delete chat");
         }
       } catch {
         toast.error("Failed to delete chat");
@@ -1052,7 +1076,11 @@ export default function AgentPage() {
     fetchSessions(true);
     return () => {
       abortControllerRef.current?.abort();
-      speechRecognitionRef.current?.stop();
+      try {
+        speechRecognitionRef.current?.stop();
+      } catch {
+        // Recognition may already have stopped while unmounting.
+      }
     };
   }, [refreshUsage, fetchSessions]);
 
@@ -1103,7 +1131,7 @@ export default function AgentPage() {
     async (text: string, options?: { skipSkillPrefixes?: boolean }) => {
       const trimmed = text.trim();
       const useSkillPrefixes = !options?.skipSkillPrefixes && selectedSkills.length > 0;
-      if ((!trimmed && !useSkillPrefixes) || isLoading) return;
+      if ((!trimmed && !useSkillPrefixes) || isLoading || isBusyRef.current) return;
 
       if (isLimitReached) {
         setHasError(true);
@@ -1128,6 +1156,7 @@ export default function AgentPage() {
       };
 
       setMessages((prev) => [...prev, userMsg]);
+      isBusyRef.current = true;
       if (!options?.skipSkillPrefixes) {
         setInput("");
         setSelectedSkills([]);
@@ -1138,6 +1167,7 @@ export default function AgentPage() {
       setIsLoading(true);
       setHasError(false);
 
+      const operationId = ++operationIdRef.current;
       const controller = new AbortController();
       abortControllerRef.current = controller;
 
@@ -1156,6 +1186,7 @@ export default function AgentPage() {
           signal: controller.signal,
           body: JSON.stringify({
             message: queryMessage,
+            displayMessage: fullMessage,
             sessionId: currentSessionId,
             personaId: selectedPersona,
             history: messages.slice(-10).map(({ role, text }) => ({ role, text })),
@@ -1164,9 +1195,11 @@ export default function AgentPage() {
         });
 
         const data = await res.json().catch(() => ({}));
+        if (operationId !== operationIdRef.current) return;
         if (res.status === 403 && data.quotaExceeded) {
           setLiveUsage({ plan: "free", aiUsageCount: FREE_LIMIT });
           await update();
+          if (operationId !== operationIdRef.current) return;
           setHasError(true);
           setShowPricing(true);
           return;
@@ -1176,6 +1209,7 @@ export default function AgentPage() {
         }
 
         await refreshUsage();
+        if (operationId !== operationIdRef.current) return;
         const rawAnswer = data.answer;
         const answer = (rawAnswer ? cleanAiText(rawAnswer) : "") || "Request processed.";
 
@@ -1208,7 +1242,8 @@ export default function AgentPage() {
           window.dispatchEvent(new Event("page-updated"));
         }
       } catch (error) {
-        if (error instanceof DOMException && error.name === "AbortError") {
+        if (operationId !== operationIdRef.current) return;
+        if (controller.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) {
           setMessages((prev) => [
             ...prev,
             {
@@ -1235,11 +1270,14 @@ export default function AgentPage() {
           },
         ]);
       } finally {
-        if (abortControllerRef.current === controller) {
-          abortControllerRef.current = null;
+        if (operationId === operationIdRef.current) {
+          isBusyRef.current = false;
+          if (abortControllerRef.current === controller) {
+            abortControllerRef.current = null;
+          }
+          setIsLoading(false);
+          inputRef.current?.focus();
         }
-        setIsLoading(false);
-        inputRef.current?.focus();
       }
     },
     [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage]
@@ -1300,7 +1338,11 @@ export default function AgentPage() {
       return;
     }
     if (isListening) {
-      speechRecognitionRef.current?.stop();
+      try {
+        speechRecognitionRef.current?.stop();
+      } catch {
+        speechRecognitionRef.current = null;
+      }
       setIsListening(false);
       return;
     }
@@ -1325,7 +1367,13 @@ export default function AgentPage() {
       speechRecognitionRef.current = null;
       setIsListening(false);
     };
-    r.start();
+    try {
+      r.start();
+    } catch {
+      speechRecognitionRef.current = null;
+      setIsListening(false);
+      toast.error("Could not start speech recognition. Please try again.");
+    }
   }
 
   const showWelcome = messages.length === 0;
