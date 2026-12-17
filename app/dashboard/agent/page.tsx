@@ -1621,7 +1621,7 @@ export default function AgentPage() {
             <h1 className="text-[2rem] sm:text-[2.5rem] font-bold tracking-[-0.03em] leading-[1.15] bg-gradient-to-b from-white via-white/90 to-zinc-400 bg-clip-text text-transparent">
               What would you like to move forward today?
             </h1>
-            <p className="text-zinc-500 text-[13px] sm:text-sm mt-3 max-w-sm leading-relaxed font-normal tracking-wide">
+            <p className="text-zinc-300 text-[13px] sm:text-sm mt-3 max-w-sm leading-relaxed font-normal tracking-wide">
               Search your workspace, shape ideas into pages, plan meetings, or research a topic with sources.
             </p>
 
@@ -1633,7 +1633,7 @@ export default function AgentPage() {
                 <button
                   key={chip.label}
                   onClick={() => { setInput(copy.text); inputRef.current?.focus(); }}
-                  className="group flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-medium text-zinc-500 hover:text-zinc-200 bg-transparent hover:bg-white/5 border border-white/[0.08] hover:border-white/15 transition-all duration-150 active:scale-95"
+                  className="group flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-zinc-300 hover:text-white bg-transparent hover:bg-white/5 border border-white/[0.1] hover:border-white/20 transition-all duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
                 >
                   <span>{copy.label}</span>
                   <ArrowUpRight className="h-3 w-3 opacity-0 transition group-hover:opacity-70" />
@@ -1669,27 +1669,27 @@ export default function AgentPage() {
                   <button
                     key={skill.id}
                     onClick={() => { setInput(skill.samplePrompt); inputRef.current?.focus(); }}
-                    className={`group flex flex-col gap-3 p-4 rounded-xl border border-white/[0.07] bg-white/[0.025] hover:bg-white/[0.045] ${accent} transition-all duration-200 text-left active:scale-[0.985] relative overflow-hidden`}
+                    className={`group flex flex-col gap-3 p-4 rounded-xl border border-white/[0.1] bg-white/[0.035] hover:bg-white/[0.055] ${accent} transition-all duration-200 text-left active:scale-[0.985] relative overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40`}
                   >
                     {/* Subtle glow on hover */}
                     <div className="absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-[radial-gradient(ellipse_80%_60%_at_50%_-20%,rgba(255,255,255,0.04),transparent)]" />
 
                     <div className="flex items-start justify-between">
-                      <div className={`h-8 w-8 rounded-lg bg-white/5 border border-white/[0.08] flex items-center justify-center text-zinc-500 ${iconAccent} transition-colors shrink-0`}>
+                      <div className={`h-8 w-8 rounded-lg bg-white/5 border border-white/[0.08] flex items-center justify-center text-zinc-400 ${iconAccent} transition-colors shrink-0`}>
                         <Icon className="h-4 w-4" />
                       </div>
-                      <ArrowUpRight className="h-3.5 w-3.5 text-zinc-700 group-hover:text-zinc-400 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
+                      <ArrowUpRight className="h-3.5 w-3.5 text-zinc-500 group-hover:text-zinc-300 transition-all group-hover:translate-x-0.5 group-hover:-translate-y-0.5 shrink-0" />
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-mono text-zinc-600 mb-1">{skill.label}</p>
-                      <span className="text-[13px] font-semibold text-zinc-200 group-hover:text-white transition-colors block leading-snug">
+                      <p className="text-[11px] font-mono text-zinc-400 mb-1">{skill.label}</p>
+                      <span className="text-sm font-semibold text-zinc-100 group-hover:text-white transition-colors block leading-snug">
                         {skill.title}
                       </span>
-                      <p className="text-[11px] text-zinc-600 mt-1 leading-relaxed line-clamp-2">
+                      <p className="text-xs text-zinc-400 mt-1 leading-relaxed line-clamp-2">
                         {skill.description}
                       </p>
-                      <p className="mt-2 text-[10px] font-medium text-zinc-700 transition-colors group-hover:text-zinc-500">Use this prompt →</p>
+                      <p className="mt-2 text-[11px] font-medium text-zinc-400 transition-colors group-hover:text-zinc-200">Use this prompt →</p>
                     </div>
                   </button>
                 );
@@ -1821,12 +1821,12 @@ export default function AgentPage() {
 
 
             {/* ── Input capsule ── */}
-            <div className="rounded-2xl border border-white/[0.09] bg-[#0b0b0f]/96 backdrop-blur-2xl shadow-[0_2px_40px_rgba(0,0,0,0.6)] focus-within:border-white/20 focus-within:shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_2px_40px_rgba(0,0,0,0.6)] transition-all duration-200">
+            <div className="rounded-2xl border border-white/[0.14] bg-[#0c0c11]/98 backdrop-blur-2xl shadow-[0_2px_40px_rgba(0,0,0,0.6)] focus-within:border-white/30 focus-within:shadow-[0_0_0_1px_rgba(255,255,255,0.08),0_2px_40px_rgba(0,0,0,0.6)] transition-all duration-200">
 
               {showWelcome && (
                 <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-3 py-2">
-                  <span className="inline-flex items-center gap-1.5 text-[10px] font-medium text-zinc-500"><CheckCircle2 className="h-3 w-3 text-emerald-400" />Ready to work with your workspace</span>
-                  <span className="hidden text-[10px] text-zinc-700 sm:inline">Select a skill to give the Agent the right context</span>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />Ready to work with your workspace</span>
+                  <span className="hidden text-[11px] text-zinc-400 sm:inline">Select a skill to give the Agent the right context</span>
                 </div>
               )}
 
@@ -1840,10 +1840,10 @@ export default function AgentPage() {
                       key={skill.id}
                       type="button"
                       onClick={() => toggleSkill(skill.id)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-medium transition shrink-0 active:scale-95 ${
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-medium transition shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                         isSelected
                           ? "bg-white/90 text-zinc-950 shadow-sm"
-                          : "text-zinc-600 hover:text-zinc-300 hover:bg-white/5"
+                          : "text-zinc-300 hover:text-white hover:bg-white/8"
                       }`}
                       title={skill.title}
                     >
@@ -1883,8 +1883,8 @@ export default function AgentPage() {
                 placeholder="Ask anything — I can search, plan, write, and organise your workspace…"
                 rows={1}
                 disabled={isLoading}
-                className="w-full resize-none bg-transparent text-[15px] text-white/90 placeholder:text-zinc-600 outline-none leading-relaxed max-h-[180px] disabled:opacity-40 font-normal px-3 pt-2.5 pb-1"
-                style={{ minHeight: "36px" }}
+                className="w-full resize-none bg-transparent text-[15px] text-white/90 placeholder:text-zinc-400 outline-none leading-relaxed max-h-[180px] disabled:opacity-40 font-normal px-4 pt-3 pb-2"
+                style={{ minHeight: "44px" }}
               />
 
               {/* ── Bottom action row ── */}
@@ -1894,10 +1894,10 @@ export default function AgentPage() {
                   <button
                     type="button"
                     onClick={() => setActiveMode((curr) => (curr === "deepsearch" ? "fast" : "deepsearch"))}
-                    className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-semibold transition ${
+                    className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                       activeMode === "deepsearch"
-                        ? "bg-white/12 text-white border border-white/20"
-                        : "text-zinc-600 hover:text-zinc-300 hover:bg-white/5"
+                        ? "bg-white/15 text-white border border-white/25"
+                        : "text-zinc-300 hover:text-white hover:bg-white/8"
                     }`}
                     title="Deep search queries workspace & web thoroughly"
                   >
@@ -1908,10 +1908,10 @@ export default function AgentPage() {
                   <button
                     type="button"
                     onClick={() => setActiveMode((curr) => (curr === "think" ? "fast" : "think"))}
-                    className={`flex items-center gap-1.5 h-6 px-2.5 rounded-md text-[11px] font-semibold transition ${
+                    className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                       activeMode === "think"
-                        ? "bg-white/12 text-white border border-white/20"
-                        : "text-zinc-600 hover:text-zinc-300 hover:bg-white/5"
+                        ? "bg-white/15 text-white border border-white/25"
+                        : "text-zinc-300 hover:text-white hover:bg-white/8"
                     }`}
                     title="Reason step-by-step before answering"
                   >
@@ -1932,7 +1932,7 @@ export default function AgentPage() {
                       <MicOff className="h-3 w-3 ml-0.5" />
                     </button>
                   ) : (
-                    <button type="button" onClick={toggleVoice} className="h-6 w-6 flex items-center justify-center rounded-md text-zinc-600 hover:text-zinc-300 hover:bg-white/5 transition">
+                    <button type="button" onClick={toggleVoice} className="h-7 w-7 flex items-center justify-center rounded-md text-zinc-300 hover:text-white hover:bg-white/8 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40">
                       <Mic className="h-3.5 w-3.5" />
                     </button>
                   )}
@@ -1951,10 +1951,10 @@ export default function AgentPage() {
                       type="button"
                       onClick={() => sendMessage(input)}
                       disabled={!canSubmitAgentPrompt(input, selectedSkills.length, isLoading)}
-                      className="h-7 w-7 rounded-lg bg-white hover:bg-zinc-100 text-black flex items-center justify-center transition disabled:opacity-20 disabled:cursor-not-allowed active:scale-95"
+                      className="h-8 w-8 rounded-lg bg-white hover:bg-zinc-100 text-black flex items-center justify-center transition disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
                       title="Send (Enter)"
                     >
-                      <Send className="h-3 w-3 text-zinc-900 ml-px" />
+                      <Send className="h-3.5 w-3.5 text-zinc-900 ml-px" />
                     </button>
                   )}
                 </div>
@@ -1966,19 +1966,19 @@ export default function AgentPage() {
         {/* ── Keyboard hints ── */}
         <div className="flex items-center justify-between mt-2 px-1">
           <div className="flex items-center gap-2">
-            <span className="flex items-center gap-1 text-[10px] text-zinc-700">
-              <kbd className="px-1.5 py-px rounded bg-white/5 border border-white/8 text-zinc-500 font-mono text-[10px]">↵</kbd>
+            <span className="flex items-center gap-1 text-[10px] text-zinc-400">
+              <kbd className="px-1.5 py-px rounded bg-white/5 border border-white/10 text-zinc-300 font-mono text-[10px]">↵</kbd>
               <span>send</span>
             </span>
             <span className="text-zinc-800">·</span>
-            <span className="flex items-center gap-1 text-[10px] text-zinc-700">
-              <kbd className="px-1.5 py-px rounded bg-white/5 border border-white/8 text-zinc-500 font-mono text-[10px]">⇧↵</kbd>
+            <span className="flex items-center gap-1 text-[10px] text-zinc-400">
+              <kbd className="px-1.5 py-px rounded bg-white/5 border border-white/10 text-zinc-300 font-mono text-[10px]">⇧↵</kbd>
               <span>newline</span>
             </span>
           </div>
 
           {plan === "free" && (
-            <span className="flex items-center gap-1 text-[10px] text-zinc-700">
+            <span className="flex items-center gap-1 text-[10px] text-zinc-400">
               <Zap className="h-3 w-3 text-amber-500/70" />
               <span>{remainingFree}/{FREE_LIMIT} free</span>
             </span>
