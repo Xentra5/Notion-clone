@@ -47,7 +47,7 @@ const nextConfig: NextConfig = {
               // Images: self + data URIs + Unsplash + Google favicons
               "img-src 'self' data: blob: https://images.unsplash.com https://www.google.com https://lh3.googleusercontent.com https://avatars.githubusercontent.com",
               // Connect: self + AI APIs
-              "connect-src 'self' https://generativelanguage.googleapis.com https://api.unsplash.com https://api.razorpay.com https://lumberjack.razorpay.com",
+              "connect-src 'self' https://generativelanguage.googleapis.com https://api.unsplash.com https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.jsdelivr.net",
               // Frames: self + popular embed providers + Razorpay Checkout
               "frame-src 'self' https://www.figma.com https://www.youtube.com https://codepen.io https://codesandbox.io https://docs.google.com https://www.google.com https://www.loom.com https://airtable.com https://typeform.com https://excalidraw.com https://player.vimeo.com https://api.razorpay.com https://checkout.razorpay.com",
               // Workers: self + blob for Pyodide

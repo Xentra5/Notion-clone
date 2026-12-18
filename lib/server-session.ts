@@ -41,7 +41,15 @@ export async function getSession(request?: NextRequest | Request | null): Promis
     const reqHeaders = request.headers;
     const providedSecret = reqHeaders.get("x-rag-internal-secret") || "";
     const workspaceId = reqHeaders.get("x-workspace-id")?.trim().toLowerCase();
-    if (providedSecret && safeEqual(providedSecret, internalSecret) && workspaceId) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    const allowedInternalRoute =
+      (path === "/api/pages" && ["GET", "POST"].includes(request.method)) ||
+      (/^\/api\/pages\/[a-f\d]{24}$/.test(path) && ["GET", "PATCH"].includes(request.method)) ||
+      (path === "/api/calendar" && ["GET", "POST"].includes(request.method)) ||
+      (/^\/api\/calendar\/[a-f\d-]+$/.test(path) && ["PATCH", "DELETE"].includes(request.method)) ||
+      (path === "/api/ai/agent/memory" && request.method === "POST");
+    if (allowedInternalRoute && providedSecret && safeEqual(providedSecret, internalSecret) && workspaceId) {
       return {
         user: {
           id: workspaceId,

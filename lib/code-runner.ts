@@ -1,9 +1,7 @@
 /**
- * lib/code-runner.ts
- *
- * In-browser code execution engine.
- * - JavaScript: Sandboxed eval with console.log interception.
- * - Python: On-demand Pyodide CDN loading (zero server cost).
+ * Runs untrusted code in a sandboxed opaque-origin iframe and a disposable
+ * worker. The iframe's CSP blocks network access; Python may only reach the
+ * pinned Pyodide CDN while loading its runtime.
  */
 
 export interface RunResult {
@@ -12,139 +10,169 @@ export interface RunResult {
   durationMs: number;
 }
 
-// ── JavaScript Runner ────────────────────────────────────────────────────────
+type SupportedLanguage = "javascript" | "python";
 
-export async function runJavaScript(code: string): Promise<RunResult> {
-  const logs: string[] = [];
-  const start = performance.now();
+const PYODIDE_URL = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js";
+const MAX_CODE_BYTES = 100_000;
+const MAX_OUTPUT_CHARS = 20_000;
 
+const JAVASCRIPT_WORKER = String.raw`
+self.onmessage = async ({ data }) => {
+  const logs = [];
+  const stringify = (value) => {
+    if (typeof value === "string") return value;
+    try { return JSON.stringify(value, null, 2) ?? String(value); }
+    catch { return String(value); }
+  };
+  const append = (prefix, values) => {
+    if (logs.length >= 100) return;
+    const line = prefix + values.map(stringify).join(" ");
+    logs.push(line.slice(0, 2000));
+  };
+  const safeConsole = {
+    log: (...values) => append("", values),
+    error: (...values) => append("[error] ", values),
+    warn: (...values) => append("[warn] ", values),
+    info: (...values) => append("", values),
+    table: (value) => append("", [value]),
+    dir: (value) => append("", [value]),
+    clear: () => { logs.length = 0; },
+  };
   try {
-    // Create a sandboxed function with overridden console
-    const sandbox = new Function(
-      "console",
-      `"use strict";
-      ${code}`
-    );
-
-    const fakeConsole = {
-      log: (...args: unknown[]) => logs.push(args.map(stringify).join(" ")),
-      error: (...args: unknown[]) => logs.push("[error] " + args.map(stringify).join(" ")),
-      warn: (...args: unknown[]) => logs.push("[warn] " + args.map(stringify).join(" ")),
-      info: (...args: unknown[]) => logs.push(args.map(stringify).join(" ")),
-      table: (data: unknown) => logs.push(JSON.stringify(data, null, 2)),
-      dir: (obj: unknown) => logs.push(JSON.stringify(obj, null, 2)),
-      clear: () => { logs.length = 0; },
-    };
-
-    const result = sandbox(fakeConsole);
-
-    // If the code returns a value (expression), show it
-    if (result !== undefined && logs.length === 0) {
-      logs.push(stringify(result));
-    }
-
-    return {
-      output: logs.join("\n"),
-      error: null,
-      durationMs: Math.round((performance.now() - start) * 100) / 100,
-    };
-  } catch (err: unknown) {
-    const e = err as Error;
-    return {
-      output: logs.join("\n"),
-      error: `${e.name}: ${e.message}`,
-      durationMs: Math.round((performance.now() - start) * 100) / 100,
-    };
+    const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+    const execute = new AsyncFunction("console", '"use strict";\n' + data.code);
+    const result = await execute(safeConsole);
+    if (result !== undefined && logs.length === 0) logs.push(stringify(result).slice(0, 2000));
+    self.postMessage({ output: logs.join("\n").slice(0, ${MAX_OUTPUT_CHARS}), error: null });
+  } catch (error) {
+    self.postMessage({
+      output: logs.join("\n").slice(0, ${MAX_OUTPUT_CHARS}),
+      error: String(error && error.name ? error.name + ": " + error.message : error).slice(0, 2000),
+    });
   }
-}
+};`;
 
-// ── Python Runner (Pyodide) ──────────────────────────────────────────────────
-
-let pyodidePromise: Promise<PyodideInstance> | null = null;
-
-interface PyodideInstance {
-  runPython: (code: string) => unknown;
-  runPythonAsync: (code: string) => Promise<unknown>;
-  setStdout: (opts: { batched: (text: string) => void }) => void;
-  setStderr: (opts: { batched: (text: string) => void }) => void;
-}
-
-declare global {
-  interface Window {
-    loadPyodide?: () => Promise<PyodideInstance>;
+const PYTHON_WORKER = String.raw`
+let pyodidePromise;
+async function getPyodide() {
+  if (!pyodidePromise) {
+    importScripts(${JSON.stringify(PYODIDE_URL)});
+    pyodidePromise = loadPyodide({ indexURL: ${JSON.stringify(PYODIDE_URL.slice(0, PYODIDE_URL.lastIndexOf("/") + 1))} });
   }
-}
-
-async function loadPyodideRuntime(): Promise<PyodideInstance> {
-  if (pyodidePromise) return pyodidePromise;
-
-  pyodidePromise = new Promise<PyodideInstance>((resolve, reject) => {
-    // Load the Pyodide CDN script
-    const script = document.createElement("script");
-    script.src = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js";
-    script.onload = async () => {
-      try {
-        if (!window.loadPyodide) throw new Error("Pyodide failed to load");
-        const pyodide = await window.loadPyodide();
-        resolve(pyodide);
-      } catch (err) {
-        pyodidePromise = null;
-        reject(err);
-      }
-    };
-    script.onerror = () => {
-      pyodidePromise = null;
-      reject(new Error("Failed to load Pyodide CDN"));
-    };
-    document.head.appendChild(script);
-  });
-
   return pyodidePromise;
 }
-
-export async function runPython(code: string): Promise<RunResult> {
-  const logs: string[] = [];
-  const start = performance.now();
-
+self.onmessage = async ({ data }) => {
+  const logs = [];
   try {
-    const pyodide = await loadPyodideRuntime();
-
-    pyodide.setStdout({ batched: (text: string) => logs.push(text) });
-    pyodide.setStderr({ batched: (text: string) => logs.push("[stderr] " + text) });
-
-    const result = await pyodide.runPythonAsync(code);
-
-    if (result !== undefined && result !== null && logs.length === 0) {
-      logs.push(String(result));
-    }
-
-    return {
-      output: logs.join("\n"),
-      error: null,
-      durationMs: Math.round((performance.now() - start) * 100) / 100,
-    };
-  } catch (err: unknown) {
-    const e = err as Error;
-    return {
-      output: logs.join("\n"),
-      error: e.message || String(err),
-      durationMs: Math.round((performance.now() - start) * 100) / 100,
-    };
+    const pyodide = await getPyodide();
+    pyodide.setStdout({ batched: (text) => { if (logs.length < 100) logs.push(String(text).slice(0, 2000)); } });
+    pyodide.setStderr({ batched: (text) => { if (logs.length < 100) logs.push("[stderr] " + String(text).slice(0, 2000)); } });
+    const result = await pyodide.runPythonAsync(data.code);
+    if (result !== undefined && result !== null && logs.length === 0) logs.push(String(result).slice(0, 2000));
+    self.postMessage({ output: logs.join("\n").slice(0, ${MAX_OUTPUT_CHARS}), error: null });
+  } catch (error) {
+    self.postMessage({
+      output: logs.join("\n").slice(0, ${MAX_OUTPUT_CHARS}),
+      error: String(error && error.message ? error.message : error).slice(0, 2000),
+    });
   }
+};`;
+
+function escapeForInlineScript(value: string): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function stringify(val: unknown): string {
-  if (val === null) return "null";
-  if (val === undefined) return "undefined";
-  if (typeof val === "string") return val;
-  if (typeof val === "object") {
+function createSandboxDocument(token: string, language: SupportedLanguage): string {
+  const workerSource = language === "python" ? PYTHON_WORKER : JAVASCRIPT_WORKER;
+  const connectSource = language === "python" ? "https://cdn.jsdelivr.net" : "'none'";
+  const scriptSource = language === "python"
+    ? "'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https://cdn.jsdelivr.net"
+    : "'unsafe-inline' 'unsafe-eval'";
+  const policy = [
+    "default-src 'none'",
+    `script-src ${scriptSource}`,
+    "worker-src blob:",
+    `connect-src ${connectSource}`,
+    "img-src 'none'",
+    "style-src 'unsafe-inline'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+  const boot = `
+    const runToken = ${escapeForInlineScript(token)};
+    const workerSource = ${escapeForInlineScript(workerSource)};
     try {
-      return JSON.stringify(val, null, 2);
-    } catch {
-      return String(val);
+      const blob = new Blob([workerSource], { type: "text/javascript" });
+      const workerUrl = URL.createObjectURL(blob);
+      const worker = new Worker(workerUrl);
+      worker.onmessage = (event) => parent.postMessage({ ...event.data, token: runToken }, "*");
+      worker.onerror = (event) => parent.postMessage({ error: String(event.message || "Worker failed"), output: "", token: runToken }, "*");
+      addEventListener("message", (event) => {
+        if (event.source !== parent || event.data?.token !== runToken || event.data?.type !== "run") return;
+        worker.postMessage({ code: event.data.code });
+      });
+    } catch (error) {
+      parent.postMessage({ error: String(error && error.message ? error.message : error), output: "", token: runToken }, "*");
     }
+  `;
+
+  // Keep the closing script tag split so user-controlled data can never
+  // terminate this trusted boot script in the srcdoc parser.
+  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><script>${boot}</scr` + "ipt>";
+}
+
+async function runSandboxed(language: SupportedLanguage, code: string): Promise<RunResult> {
+  const startedAt = performance.now();
+  if (typeof document === "undefined" || typeof window === "undefined") {
+    return { output: "", error: "Code execution is only available in the browser.", durationMs: 0 };
   }
-  return String(val);
+  if (new TextEncoder().encode(code).byteLength > MAX_CODE_BYTES) {
+    return { output: "", error: "Code is too large to run (maximum 100 KB).", durationMs: 0 };
+  }
+
+  const token = crypto.randomUUID();
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("sandbox", "allow-scripts");
+  iframe.setAttribute("aria-hidden", "true");
+  iframe.style.cssText = "position:fixed;width:0;height:0;border:0;left:-10000px;top:-10000px";
+
+  return new Promise<RunResult>((resolve) => {
+    let settled = false;
+    const timeoutMs = language === "python" ? 30_000 : 5_000;
+
+    const finish = (output: string, error: string | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeout);
+      window.removeEventListener("message", onMessage);
+      iframe.remove();
+      resolve({ output: output.slice(0, MAX_OUTPUT_CHARS), error, durationMs: Math.round((performance.now() - startedAt) * 100) / 100 });
+    };
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframe.contentWindow || event.data?.token !== token) return;
+      if (typeof event.data.output !== "string" || (event.data.error !== null && typeof event.data.error !== "string")) return;
+      finish(event.data.output, event.data.error);
+    };
+
+    const timeout = setTimeout(() => finish("", "Execution timed out."), timeoutMs);
+    window.addEventListener("message", onMessage);
+    iframe.srcdoc = createSandboxDocument(token, language);
+    iframe.addEventListener("load", () => {
+      iframe.contentWindow?.postMessage({ type: "run", token, code }, "*");
+    }, { once: true });
+    document.body.appendChild(iframe);
+  });
+}
+
+export function runJavaScript(code: string): Promise<RunResult> {
+  return runSandboxed("javascript", code);
+}
+
+export function runPython(code: string): Promise<RunResult> {
+  return runSandboxed("python", code);
 }

@@ -24,7 +24,7 @@ export function sanitizeSafeUrl(
   const trimmed = rawUrl.trim();
   if (!trimmed) return "";
 
-  if (options?.allowRelativeUploads && /^\/uploads\/[a-zA-Z0-9._-]+$/.test(trimmed)) {
+  if (options?.allowRelativeUploads && /^\/(?:uploads|api\/uploads)\/[a-zA-Z0-9._-]+$/.test(trimmed)) {
     return trimmed;
   }
 

@@ -92,6 +92,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (contentLength > 5_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
     const userEmail = session.user.email.toLowerCase();
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -119,6 +121,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (!Array.isArray(blocks)) {
         return NextResponse.json({ error: "Blocks must be an array" }, { status: 400 });
       }
+      if (blocks.length > 2_000) return NextResponse.json({ error: "Too many blocks" }, { status: 413 });
       let invalidBlock = false;
       const normalizedBlocks = blocks.map((block, index) => {
         if (!block || typeof block !== "object" || Array.isArray(block)) {

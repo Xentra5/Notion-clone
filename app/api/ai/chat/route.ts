@@ -34,8 +34,11 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const session = await getSession(request);
   if (!session?.user?.email) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const body = await request.json().catch(() => ({}));
-  if (!Array.isArray(body.messages)) return NextResponse.json({ error: "messages is required" }, { status: 400 });
+  const contentLength = Number(request.headers.get("content-length") || 0);
+  if (contentLength > 1_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || !Array.isArray(body.messages)) return NextResponse.json({ error: "messages is required" }, { status: 400 });
+  if (body.messages.length > 100) return NextResponse.json({ error: "Too many messages" }, { status: 400 });
   const messages = body.messages.filter((m: { role?: string; text?: unknown }) =>
     (m.role === "user" || m.role === "assistant") && typeof m.text === "string"
   ).slice(-50).map((m: { id?: string; role: "user" | "assistant"; text: string; citations?: unknown[]; source?: string }) => ({

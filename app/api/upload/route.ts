@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
+import crypto from "crypto";
 import { join, basename } from "path";
 import { getSession } from "@/lib/server-session";
 import { checkRateLimit } from "@/lib/ratelimit";
@@ -11,8 +12,7 @@ const MAX_BYTES = 10 * 1024 * 1024;
 
 /**
  * Strict MIME-type allowlist.
- * SVG is intentionally excluded — it can contain inline <script> tags and
- * is served directly from /uploads/, making it an XSS vector.
+ * SVG is intentionally excluded because it can contain executable script.
  */
 const ALLOWED_MIME_TYPES = new Set([
   "image/jpeg",
@@ -89,6 +89,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (contentLength > MAX_BYTES + 64 * 1024) {
+      return NextResponse.json({ error: `File too large. Maximum size is ${formatBytes(MAX_BYTES)}.` }, { status: 413 });
+    }
+
     // 3. Parse multipart form
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
@@ -141,18 +146,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const uploadsDir = join(process.cwd(), "public", "uploads");
+    const ownerKey = crypto.createHash("sha256").update(session.user.email.toLowerCase()).digest("hex");
+    const uploadsDir = join(process.cwd(), "data", "private-uploads", ownerKey);
     await mkdir(uploadsDir, { recursive: true });
 
     // Sanitise the original name and generate a unique, safe filename
-    const safeName = originalName.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const filename = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}-${safeName}`;
+    const finalExt = originalName.match(/\.[^.]+$/)?.[0].toLowerCase() || "";
+    const safeName = originalName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-180);
+    const filename = `${crypto.randomUUID()}${finalExt}`;
     const filepath = join(uploadsDir, filename);
 
     await writeFile(filepath, buffer);
 
     return NextResponse.json({
-      url: `/uploads/${filename}`,
+      url: `/api/uploads/${filename}`,
       fileName: safeName,
       fileSize: formatBytes(file.size),
       mimeType: file.type,

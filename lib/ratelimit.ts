@@ -33,11 +33,6 @@ export interface RateLimitOptions {
 function getClientIp(req: NextRequest): string {
   const realIp = req.headers.get("x-real-ip") || req.headers.get("cf-connecting-ip");
   if (realIp?.trim()) return realIp.trim();
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const parts = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
-    if (parts.length > 0) return parts[parts.length - 1];
-  }
   return "127.0.0.1";
 }
 
@@ -105,6 +100,11 @@ export async function checkRateLimit(
   if (isRedisRateLimitConfigured()) {
     const distributed = await checkRedisRateLimit(key, limit, windowSec);
     if (distributed) return distributed;
+  }
+
+  // Process-local counters cannot protect a multi-instance production deployment.
+  if (process.env.NODE_ENV === "production") {
+    return { success: false, limit, remaining: 0 };
   }
 
   const now = Date.now();

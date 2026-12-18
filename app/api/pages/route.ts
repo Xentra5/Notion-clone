@@ -47,6 +47,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (contentLength > 5_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
@@ -74,6 +76,9 @@ export async function POST(request: NextRequest) {
     }
     if (blocks !== undefined && !Array.isArray(blocks)) {
       return NextResponse.json({ error: "Blocks must be an array" }, { status: 400 });
+    }
+    if (Array.isArray(blocks) && blocks.length > 2_000) {
+      return NextResponse.json({ error: "Too many blocks" }, { status: 413 });
     }
     if (workspaceMeta !== undefined && (!workspaceMeta || typeof workspaceMeta !== "object" || Array.isArray(workspaceMeta))) {
       return NextResponse.json({ error: "workspaceMeta must be an object" }, { status: 400 });
