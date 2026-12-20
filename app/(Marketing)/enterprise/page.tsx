@@ -54,7 +54,7 @@ const enterpriseStackLogos: LogoItem[] = [
     title: "Upstash Redis",
     node: (
       <div className="flex items-center gap-2.5 px-4 py-2 rounded-xl border border-neutral-200/90 bg-white hover:border-rose-500 hover:shadow-sm hover:scale-105 transition-all duration-200 cursor-pointer shadow-2xs group">
-        <Image src="/nodejs-svgrepo-com.svg" alt="Redis" width={22} height={22} className="h-5 w-5 object-contain group-hover:scale-110 transition-transform" />
+        <Image src="/redis-svgrepo-com.svg" alt="Redis" width={22} height={22} className="h-5 w-5 object-contain group-hover:scale-110 transition-transform" />
         <div className="text-left">
           <div className="text-xs font-bold text-neutral-900 leading-none">Upstash Redis</div>
           <div className="text-[10px] font-semibold text-rose-600 mt-0.5">Dual-Tier L2 Cache</div>

@@ -66,7 +66,7 @@ const techStackDetails: TechItem[] = [
   {
     id: "redis",
     name: "Dual-Tier L1+L2 Upstash Redis",
-    logo: "/nodejs-svgrepo-com.svg",
+    logo: "/redis-svgrepo-com.svg",
     tag: "Distributed Cache",
     role: "Sub-Millisecond Process RAM + Cloud Sync",
     whatItsUsedFor: "Serves hot workspace documents in <0.1ms from process RAM with automatic LRU eviction, while distributed Redis synchronizes updates across all serverless lambda workers.",
@@ -76,7 +76,7 @@ const techStackDetails: TechItem[] = [
   {
     id: "python",
     name: "Python FastAPI & LangChain",
-    logo: "/docker-svgrepo-com (2).svg",
+    logo: "/python-svgrepo-com.svg",
     tag: "Vector RAG AI",
     role: "Async Debounced Knowledge Ingestion",
     whatItsUsedFor: "Runs a 6-stage asynchronous RAG microservice with ChromaDB vector embeddings (`all-MiniLM-L6-v2`) and Google Gemini 1.5 Flash synthesis with exact page citations.",
@@ -86,7 +86,7 @@ const techStackDetails: TechItem[] = [
   {
     id: "pyodide",
     name: "Pyodide WebAssembly (WASM)",
-    logo: "/js-svgrepo-com.svg",
+    logo: "/wasm-svgrepo-com.svg",
     tag: "Client Sandbox",
     role: "In-Browser Polyglot Code Runner",
     whatItsUsedFor: "Runs real, authentic Python scripts directly in the client browser inside document code blocks, with intercepted console stdout and runtime tracebacks.",

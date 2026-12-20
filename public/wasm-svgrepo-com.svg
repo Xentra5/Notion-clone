@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <!-- Official WebAssembly notched purple square with bold WA -->
+  <path
+    d="M2 2H38.5V4.5C38.5 10.8 43.6 16 50 16C56.4 16 61.5 10.8 61.5 4.5V2H98V98H2V2Z"
+    fill="#654FF0"
+  />
+  <!-- Bold geometric W -->
+  <path
+    d="M15.5 52H22.2L26.1 71.2L30.8 52H36.6L41.2 71.2L45.1 52H51.6L44.6 82H38.2L33.7 63.4L29.1 82H22.6L15.5 52Z"
+    fill="#FFFFFF"
+  />
+  <!-- Bold geometric A -->
+  <path
+    fill-rule="evenodd"
+    clip-rule="evenodd"
+    d="M65.8 52H73.4L84.8 82H77.8L75.6 75.6H63.5L61.2 82H54.4L65.8 52ZM69.6 59.8L65.5 70.2H73.7L69.6 59.8Z"
+    fill="#FFFFFF"
+  />
+</svg>
