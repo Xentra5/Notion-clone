@@ -66,7 +66,7 @@ export interface Persona {
   accent: string;
 }
 
-export const PERSONAS: Persona[] = [
+const PERSONAS: Persona[] = [
   {
     id: "project_hr",
     name: "Notion Agent",
