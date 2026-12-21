@@ -48,6 +48,8 @@ interface ActivePageInfo {
   parentPageId?: string | null;
 }
 
+const DEFAULT_ACTIVE_PAGE: ActivePageInfo = { title: "Getting Started with Notion" };
+
 interface WorkspaceState {
   // -- Active page ----------------------------------------------------------
   activePage: ActivePageInfo;
@@ -111,7 +113,19 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   // -- Active page ----------------------------------------------------------
   activePage: { title: "Getting Started with Notion" },
   setActivePage: (info) =>
-    set((s) => ({ activePage: { ...s.activePage, ...info } })),
+    set((s) => {
+      // Page-specific fields must not leak into the next page while its data loads.
+      const changedPage =
+        Object.prototype.hasOwnProperty.call(info, "pageId") &&
+        info.pageId !== s.activePage.pageId;
+      return {
+        activePage: {
+          ...(changedPage ? DEFAULT_ACTIVE_PAGE : s.activePage),
+          ...info,
+        },
+        ...(changedPage ? { collaborators: [], remoteCursors: [] } : {}),
+      };
+    }),
 
   // -- Real-time Collaboration -----------------------------------------------
   collaborators: [],
