@@ -200,12 +200,12 @@ def get_vector_store():
                             embedding_function=_embedding_model,
                             persist_directory=CHROMA_GEMINI_DIR,
                         )
-                        print(f"[RAG] ✅ ChromaDB initialized with low-RAM Gemini embeddings ({emb_model_name}).")
+                        print(f"[RAG] ChromaDB initialized with low-RAM Gemini embeddings ({emb_model_name}).")
                         return _vector_store
                     except Exception as e:
                         print(f"[RAG] Gemini embeddings unavailable ({e}); falling back to local embeddings.")
 
-                print("[RAG] 🧠 Loading SentenceTransformer embedding model (all-MiniLM-L6-v2) on demand...")
+                print("[RAG] Loading SentenceTransformer embedding model (all-MiniLM-L6-v2) on demand...")
                 try:
                     import torch
 
@@ -224,7 +224,7 @@ def get_vector_store():
                     embedding_function=_embedding_model,
                     persist_directory=CHROMA_DIR,
                 )
-                print("[RAG] ✅ ChromaDB vector store initialized.")
+                print("[RAG] ChromaDB vector store initialized.")
     return _vector_store
 
 class LazyVectorStore:
@@ -423,9 +423,14 @@ def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(Non
     req.workspaceId = _resolve_workspace_id(x_workspace_id, req.workspaceId)
     try:
         parts = []
+        current_heading = ""
         for b in req.blocks:
-            if b.text and b.text.strip():
-                parts.append(f"[{b.type.upper()}] {b.text.strip()}")
+            text = (b.text or "").strip()
+            if not text:
+                continue
+            if b.type in {"heading1", "heading2", "heading3", "heading4", "heading"}:
+                current_heading = text
+            parts.append({"blockId": b.id, "type": b.type, "text": text, "heading": current_heading})
         delete_filter = _build_chroma_filter(req.workspaceId, req.pageId)
         hash_key = f"{req.workspaceId}:{req.pageId}"
         if not parts:
@@ -438,23 +443,24 @@ def index_page(req: IndexPageRequest, x_workspace_id: Optional[str] = Header(Non
                     print(f"[index-page empty delete warning] {del_err}")
             return {"status": "skipped", "message": "No text content"}
 
-        content_hash = _compute_page_hash(req.title, parts)
-        combined = f"Page Title: {req.title}\n" + "\n".join(parts)
-
+        content_hash = _compute_page_hash(req.title, [f"[{p['type'].upper()}] {p['text']}" for p in parts]) + "-v2"
         from langchain_text_splitters import RecursiveCharacterTextSplitter
         splitter = RecursiveCharacterTextSplitter(chunk_size=400, chunk_overlap=80)
-        chunks = splitter.split_text(combined)
-
-        metas = [
-            {
-                "workspaceId": req.workspaceId,
-                "pageId": req.pageId,
-                "title": req.title,
-                "chunkIndex": i,
-                "contentHash": content_hash,
-            }
-            for i in range(len(chunks))
-        ]
+        chunks, metas = [], []
+        for part in parts:
+            heading_prefix = f"Section: {part['heading']}\n" if part["heading"] else ""
+            block_text = f"Page Title: {req.title}\n{heading_prefix}[{part['type'].upper()}] {part['text']}"
+            for chunk in splitter.split_text(block_text):
+                chunks.append(chunk)
+                metas.append({
+                    "workspaceId": req.workspaceId,
+                    "pageId": req.pageId,
+                    "title": req.title,
+                    "blockId": part["blockId"],
+                    "heading": part["heading"] or req.title,
+                    "chunkIndex": len(chunks) - 1,
+                    "contentHash": content_hash,
+                })
         ids = [f"{req.workspaceId}:{req.pageId}-chunk-{i}" for i in range(len(chunks))]
 
         with db_lock:
@@ -490,9 +496,13 @@ def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str]
             for p in req.pages:
                 try:
                     parts = []
+                    current_heading = ""
                     for b in p.blocks:
                         if b.text and b.text.strip():
-                            parts.append(f"[{b.type.upper()}] {b.text.strip()}")
+                            text = b.text.strip()
+                            if b.type in {"heading1", "heading2", "heading3", "heading4", "heading"}:
+                                current_heading = text
+                            parts.append({"blockId": b.id, "type": b.type, "text": text, "heading": current_heading})
                     delete_filter = _build_chroma_filter(req.workspaceId, p.pageId)
                     hash_key = f"{req.workspaceId}:{p.pageId}"
                     if not parts:
@@ -503,29 +513,32 @@ def index_pages_batch(req: IndexPagesBatchRequest, x_workspace_id: Optional[str]
                             pass
                         continue
 
-                    content_hash = _compute_page_hash(p.title, parts)
+                    content_hash = _compute_page_hash(p.title, [f"[{part['type'].upper()}] {part['text']}" for part in parts]) + "-v2"
                     if _get_stored_page_hash(req.workspaceId, p.pageId, delete_filter) == content_hash:
                         skipped_unchanged += 1
                         continue
 
-                    combined = f"Page Title: {p.title}\n" + "\n".join(parts)
-                    chunks = splitter.split_text(combined)
+                    chunks, metas = [], []
+                    for part in parts:
+                        heading_prefix = f"Section: {part['heading']}\n" if part["heading"] else ""
+                        block_text = f"Page Title: {p.title}\n{heading_prefix}[{part['type'].upper()}] {part['text']}"
+                        for chunk in splitter.split_text(block_text):
+                            chunks.append(chunk)
+                            metas.append({
+                                "workspaceId": req.workspaceId,
+                                "pageId": p.pageId,
+                                "title": p.title,
+                                "blockId": part["blockId"],
+                                "heading": part["heading"] or p.title,
+                                "chunkIndex": len(chunks) - 1,
+                                "contentHash": content_hash,
+                            })
 
                     try:
                         vector_store.delete(where=delete_filter)
                     except Exception:
                         pass
 
-                    metas = [
-                        {
-                            "workspaceId": req.workspaceId,
-                            "pageId": p.pageId,
-                            "title": p.title,
-                            "chunkIndex": i,
-                            "contentHash": content_hash,
-                        }
-                        for i in range(len(chunks))
-                    ]
                     ids = [f"{req.workspaceId}:{p.pageId}-chunk-{i}" for i in range(len(chunks))]
                     vector_store.add_texts(texts=chunks, metadatas=metas, ids=ids)
                     indexed_page_hashes[hash_key] = content_hash
@@ -761,20 +774,23 @@ Never comment on typos or grammar.""",
     # 4. Vector similarity search with ChromaDB-compliant filter & LRU Cache
     search_results = []
     try:
-        search_results = _cached_similarity_search(req.workspaceId, req.pageId, q, k=4)
+        search_results = _cached_similarity_search(req.workspaceId, req.pageId, q, k=12)
     except Exception as search_err:
         print(f"[Chroma similarity_search error] {search_err}")
 
     relevant, citations_set, citations = [], set(), []
     for doc, score in search_results:
-        # Distance score threshold (accept relevant matches)
-        if score < 1.35:
-            pid   = doc.metadata.get("pageId", "")
+        # Keep the strongest matches only; Chroma returns distance scores (lower is closer).
+        if score < 1.35 and len(relevant) < 6:
+            pid = doc.metadata.get("pageId", "")
             title = doc.metadata.get("title", "Untitled")
-            relevant.append(f"[{title}]: {doc.page_content}")
-            if pid and pid not in citations_set:
-                citations_set.add(pid)
-                citations.append({"pageId": pid, "title": title})
+            block_id = doc.metadata.get("blockId", "")
+            heading = doc.metadata.get("heading", title)
+            relevant.append(f"[{title} — {heading}]: {doc.page_content}")
+            citation_key = f"{pid}:{block_id or heading}"
+            if pid and citation_key not in citations_set:
+                citations_set.add(citation_key)
+                citations.append({"pageId": pid, "title": title, "blockId": block_id, "heading": heading})
 
     context = "\n\n".join(relevant) if relevant else ""
 
@@ -927,12 +943,12 @@ def _llm(system: str, context: str, user_query: str, api_key: Optional[str], his
     clean_key = (api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip().strip('"').strip("'")
     if clean_key and not clean_key.startswith("your-") and len(clean_key) > 10:
         from langchain_google_genai import ChatGoogleGenerativeAI
-        models_to_try = [
-            os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "gemini-2.5-flash",
-        ]
+        models_to_try = list(dict.fromkeys([
+            os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+        ]))
         prior_turns = "\n".join(
             f"{turn.get('role', 'user').title()}: {sanitize_untrusted_text(str(turn.get('text', '')), 2000)}"
             for turn in (history or [])[-12:]
@@ -980,12 +996,12 @@ async def _llm_stream(system: str, context: str, user_query: str, api_key: Optio
     clean_key = (api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip().strip('"').strip("'")
     if clean_key and not clean_key.startswith("your-") and len(clean_key) > 10:
         from langchain_google_genai import ChatGoogleGenerativeAI
-        models_to_try = [
-            os.getenv("GEMINI_MODEL", "gemini-2.0-flash"),
-            "gemini-1.5-flash",
-            "gemini-1.5-pro",
-            "gemini-2.5-flash",
-        ]
+        models_to_try = list(dict.fromkeys([
+            os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+            "gemini-3.5-flash-lite",
+            "gemini-3.6-flash",
+            "gemini-3.8-flash",
+        ]))
         prior_turns = "\n".join(
             f"{turn.get('role', 'user').title()}: {sanitize_untrusted_text(str(turn.get('text', '')), 2000)}"
             for turn in (history or [])[-12:]
@@ -1058,19 +1074,22 @@ async def query_rag_stream(req: QueryRequest, x_workspace_id: Optional[str] = He
         # Vector similarity search with ChromaDB-compliant filter & LRU Cache
         search_results = []
         try:
-            search_results = _cached_similarity_search(req.workspaceId, req.pageId, q, k=4)
+            search_results = _cached_similarity_search(req.workspaceId, req.pageId, q, k=12)
         except Exception as search_err:
             print(f"[Chroma stream similarity_search error] {search_err}")
 
         relevant, citations_set, citations = [], set(), []
         for doc, score in search_results:
-            if score < 1.35:
-                pid   = doc.metadata.get("pageId", "")
+            if score < 1.35 and len(relevant) < 6:
+                pid = doc.metadata.get("pageId", "")
                 title = doc.metadata.get("title", "Untitled")
-                relevant.append(f"[{title}]: {doc.page_content}")
-                if pid and pid not in citations_set:
-                    citations_set.add(pid)
-                    citations.append({"pageId": pid, "title": title})
+                block_id = doc.metadata.get("blockId", "")
+                heading = doc.metadata.get("heading", title)
+                relevant.append(f"[{title} — {heading}]: {doc.page_content}")
+                citation_key = f"{pid}:{block_id or heading}"
+                if pid and citation_key not in citations_set:
+                    citations_set.add(citation_key)
+                    citations.append({"pageId": pid, "title": title, "blockId": block_id, "heading": heading})
 
         context = "\n\n".join(relevant) if relevant else ""
         system = "You are Notion AI, an intelligent workspace assistant. Answer the question using the workspace context if relevant with clarity and precision." if relevant else "You are Notion AI, an intelligent workspace assistant. Answer thoroughly and clearly."
@@ -1140,7 +1159,7 @@ Rules:
 
         try:
             from langchain_google_genai import ChatGoogleGenerativeAI
-            model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+            model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
             llm = ChatGoogleGenerativeAI(
                 model=model_name,
                 google_api_key=api_key.strip(),
@@ -1835,7 +1854,7 @@ def run_agent(req: AgentRequest, x_workspace_id: Optional[str] = Header(None, al
         tools_map = {t.name: t for t in tools}
 
         llm = ChatGoogleGenerativeAI(
-            model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
             google_api_key=api_key,
             temperature=0.1,
         )

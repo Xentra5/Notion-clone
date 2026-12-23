@@ -230,6 +230,7 @@ export const BlockItem = memo(function BlockItem({
 
   return (
     <div
+      id={`block-${item.id}`}
       className={`group/b relative flex items-start -ml-2 pl-2 sm:-ml-4 sm:pl-4 -mr-2 pr-6 sm:-mr-12 sm:pr-12 rounded-md hover:bg-[#f7f7f5] dark:hover:bg-white/[0.03] transition-colors overflow-visible ${
         !isFocused ? "[content-visibility:auto] [contain-intrinsic-size:0_36px]" : ""
       }`}

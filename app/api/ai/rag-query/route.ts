@@ -734,7 +734,12 @@ async function callGemini(prompt: string, apiKey: string, systemInstruction?: st
     return "⚠️ Please set a valid GEMINI_API_KEY in your .env file (get one free at https://aistudio.google.com/app/apikey).";
   }
 
-  const models = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro", "gemini-2.5-flash"];
+  const models = Array.from(new Set([
+    process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite",
+    "gemini-3.5-flash-lite",
+    "gemini-3.6-flash",
+    "gemini-3.8-flash",
+  ]));
   let lastError = "";
 
   for (const model of models) {

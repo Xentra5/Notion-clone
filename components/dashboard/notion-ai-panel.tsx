@@ -36,7 +36,7 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   text: string;
-  citations?: { pageId: string; title: string }[];
+  citations?: { pageId: string; title: string; blockId?: string; heading?: string }[];
   source?: string;
   action?: "append_block";
   content?: string;
@@ -970,12 +970,12 @@ export function NotionAiPanel({
                       <span className="text-[10px] text-muted-foreground font-semibold uppercase">Sources:</span>
                       {msg.citations.map((cit) => (
                         <a
-                          key={cit.pageId}
-                          href={`/dashboard/${cit.pageId}`}
+                          key={`${cit.pageId}:${cit.blockId || cit.heading || cit.title}`}
+                          href={`/dashboard/${cit.pageId}${cit.blockId ? `#block-${encodeURIComponent(cit.blockId)}` : ""}`}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-purple-500/10 hover:bg-purple-500/20 text-purple-600 dark:text-purple-400 text-[11px] font-semibold border border-purple-500/20 transition"
                         >
                           <span>📄</span>
-                          <span>{cit.title}</span>
+                          <span>{cit.heading && cit.heading !== cit.title ? `${cit.title} · ${cit.heading}` : cit.title}</span>
                         </a>
                       ))}
                     </div>
