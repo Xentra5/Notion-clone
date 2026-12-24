@@ -8,6 +8,7 @@ import AgentActionLog from "@/lib/models/agent-action-log";
 import User from "@/lib/models/user";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { cleanAiText } from "@/lib/clean-ai-text";
+import { isFailedToolOutput } from "@/lib/agent-formatting";
 import {
   checkInputGuardrails,
   sanitizeHistory,
@@ -166,6 +167,8 @@ export async function POST(request: NextRequest) {
     //    reads it directly from its own environment variables. The RAG_INTERNAL_SECRET
     //    authenticates this internal service-to-service call.
     let data: { answer?: string; toolCalls?: unknown[] } | null = null;
+    let failureKind: "none" | "timeout" | "http" | "unreachable" | "empty" = "none";
+    let failureStatus: number | null = null;
     try {
       const agentRes = await fetch(`${PYTHON_RAG_SERVICE_URL}/agent`, {
         method: "POST",
@@ -183,17 +186,29 @@ export async function POST(request: NextRequest) {
           persona: safePersonaId,
           memories: memoryStrings,
         }),
-        signal: AbortSignal.any([request.signal, AbortSignal.timeout(60000)]),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(90000)]),
       });
 
       if (agentRes.ok) {
         data = await agentRes.json().catch(() => null);
+        if (!data?.answer) {
+          failureKind = "empty";
+        }
       } else {
+        failureKind = "http";
+        failureStatus = agentRes.status;
         const errText = await agentRes.text().catch(() => "Unknown error");
         console.error("[/api/ai/agent] Python agent error:", agentRes.status, errText);
       }
     } catch (fetchErr) {
-      console.warn("[/api/ai/agent] Python service unreachable:", fetchErr);
+      const errName = fetchErr instanceof Error ? fetchErr.name : "";
+      if (errName === "TimeoutError") {
+        failureKind = "timeout";
+        console.warn("[/api/ai/agent] Python service timed out after 90s");
+      } else {
+        failureKind = "unreachable";
+        console.warn("[/api/ai/agent] Python service unreachable:", fetchErr);
+      }
     }
 
     if (request.signal.aborted) {
@@ -206,14 +221,21 @@ export async function POST(request: NextRequest) {
       // Refund quota when the Python RAG service failed or was unreachable
       await refundFreeQuota();
     }
+    const fallbackMessage =
+      failureKind === "timeout"
+        ? "The AI agent timed out before finishing your request. Please try again or shorten the prompt."
+        : failureKind === "http"
+          ? `The Python RAG service returned an error (HTTP ${failureStatus ?? "unknown"}). Check the RAG service logs and try again.`
+          : failureKind === "empty"
+            ? "The AI agent returned an empty response. Please try again."
+            : "Could not reach the Python RAG service. Start it with `npm run dev` to enable autonomous workspace actions.";
     const cleanedAnswer =
-      (rawAnswer ? cleanAiText(rawAnswer) : "") ||
-      "I received your request. Start the Python RAG service (`npm run dev`) to enable autonomous workspace actions.";
+      (rawAnswer ? cleanAiText(rawAnswer) : "") || fallbackMessage;
     const scannedAnswer = scanAndRedactOutput(cleanedAnswer);
     const answer = scannedAnswer.text;
     const toolCalls = Array.isArray(data?.toolCalls) ? data.toolCalls : [];
 
-    // 6. Log tool calls into AgentActionLog
+    // 6. Log only successful mutating tool calls into AgentActionLog
     for (const tc of toolCalls as { tool?: string; output?: unknown; input?: unknown }[]) {
       try {
         const toolName = tc.tool;
@@ -225,7 +247,8 @@ export async function POST(request: NextRequest) {
             "create_page",
             "update_page",
             "remember_fact",
-          ].includes(toolName ?? "")
+          ].includes(toolName ?? "") &&
+          !isFailedToolOutput(tc.output)
         ) {
           const match = String(tc.output || "").match(/ID:\s*([a-f0-9]+)/i);
           const entityId = match ? match[1] : undefined;
@@ -291,6 +314,7 @@ export async function POST(request: NextRequest) {
       toolCalls,
       sessionId: currentSessionId,
       source: "agent",
+      ...(failureKind !== "none" ? { isError: true } : {}),
     });
   } catch (error) {
     const err = error as Error;

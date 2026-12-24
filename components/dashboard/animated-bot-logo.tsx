@@ -190,14 +190,31 @@ export function AnimatedBotLogo({
 
       {/* Inner Circular Bot Chassis - Obsidian Glass */}
       <div
-        className={`relative z-10 w-full h-full rounded-full flex items-center justify-center overflow-hidden border bg-gradient-to-b from-zinc-800 via-zinc-950 to-black shadow-inner shadow-white/5 transition-all duration-300 ${sizeConfig.ringPad} ${chassisBorder}`}
+        className={`relative z-10 w-full h-full rounded-full flex items-center justify-center overflow-hidden border bg-gradient-to-b from-zinc-800 via-zinc-950 to-black shadow-inner shadow-white/5 transition-all duration-300 ${sizeConfig.ringPad} ${chassisBorder} ${resolvedState === "deepsearch" ? "agent-bot-deep-shell" : ""}`}
       >
+        {resolvedState === "deepsearch" && (
+          <>
+            <div
+              aria-hidden="true"
+              className="bot-deep-core"
+            />
+            <div
+              aria-hidden="true"
+              className="bot-deep-lens"
+            />
+            <div
+              aria-hidden="true"
+              className="bot-deep-orbit"
+            />
+          </>
+        )}
+
         {/* Subtle Glass Highlight Arc */}
         <div className="absolute top-0 left-1/4 right-1/4 h-[35%] rounded-full bg-gradient-to-b from-white/25 to-transparent pointer-events-none z-10" />
 
-        {/* DeepSearch Visor Laser Scanline Sweep - Minimal Slate/Blue */}
+        {/* DeepSearch visor sweep */}
         {resolvedState === "deepsearch" && (
-          <div className="absolute inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-blue-300 to-transparent shadow-[0_0_6px_rgba(147,197,253,0.8)] pointer-events-none animate-bot-scanline z-20 opacity-80" />
+          <div className="absolute inset-x-0 h-[2px] bg-gradient-to-r from-transparent via-cyan-200 to-fuchsia-200 pointer-events-none animate-bot-scanline z-20 opacity-90 shadow-[0_0_8px_rgba(103,232,249,0.9)]" />
         )}
 
         {/* Optical Sensor Core / Expressive Character Eyes */}

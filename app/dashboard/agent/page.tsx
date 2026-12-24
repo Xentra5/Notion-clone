@@ -48,6 +48,8 @@ import {
   appendVoiceTranscript,
   canSubmitAgentPrompt,
   derivePageTitleFromAnswer,
+  isAgentErrorMessage,
+  isFailedToolOutput,
   tokenizeInlineMarkdown,
 } from "@/lib/agent-formatting";
 
@@ -117,6 +119,7 @@ interface AgentMessage {
   text: string;
   toolCalls?: ToolCall[];
   isLoading?: boolean;
+  isError?: boolean;
   timestamp: Date;
   mode?: "fast" | "think" | "deepsearch";
 }
@@ -231,9 +234,11 @@ function msgId(): string {
 function ToolCallTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
   const [expanded, setExpanded] = useState(false);
   if (!toolCalls || toolCalls.length === 0) return null;
+  const failedCount = toolCalls.filter((tc) => isFailedToolOutput(tc.output)).length;
+  const allFailed = failedCount === toolCalls.length;
 
   return (
-    <div className="my-2.5 rounded-xl border border-white/15 bg-black/50 overflow-hidden text-xs">
+    <div className={`my-2.5 rounded-xl border overflow-hidden text-xs ${failedCount > 0 ? "border-amber-500/35 bg-black/50" : "border-white/15 bg-black/50"}`}>
       <button
         onClick={() => setExpanded((p) => !p)}
         className="w-full flex items-center justify-between px-3.5 py-2.5 bg-zinc-950/80 hover:bg-zinc-900 transition text-left"
@@ -245,9 +250,9 @@ function ToolCallTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
           </span>
         </div>
         <div className="flex items-center gap-2 text-zinc-300">
-          <span className="text-xs text-emerald-400 flex items-center gap-1 font-mono font-semibold">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-            COMPLETED
+          <span className={`text-xs flex items-center gap-1 font-mono font-semibold ${allFailed ? "text-rose-400" : failedCount > 0 ? "text-amber-400" : "text-emerald-400"}`}>
+            <span className={`w-1.5 h-1.5 rounded-full inline-block ${allFailed ? "bg-rose-400" : failedCount > 0 ? "bg-amber-400" : "bg-emerald-400"}`} />
+            {allFailed ? "FAILED" : failedCount > 0 ? `${failedCount} FAILED` : "COMPLETED"}
           </span>
           {expanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
         </div>
@@ -258,11 +263,13 @@ function ToolCallTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
           {toolCalls.map((tc, idx) => {
             const meta = TOOL_META[tc.tool] || { label: tc.tool, icon: Cpu };
             const Icon = meta.icon;
+            const failed = isFailedToolOutput(tc.output);
             return (
-              <div key={idx} className="rounded-lg border border-white/10 bg-zinc-900/80 p-3 space-y-2 text-xs">
+              <div key={idx} className={`rounded-lg border p-3 space-y-2 text-xs ${failed ? "border-rose-500/35 bg-rose-950/20" : "border-white/10 bg-zinc-900/80"}`}>
                 <div className="flex items-center gap-2 text-zinc-200">
-                  <Icon className="h-4 w-4 text-zinc-300 shrink-0" />
+                  <Icon className={`h-4 w-4 shrink-0 ${failed ? "text-rose-400" : "text-zinc-300"}`} />
                   <span className="font-semibold text-white">{meta.label}</span>
+                  {failed && <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-rose-300">FAILED</span>}
                   <span className="text-zinc-300 ml-auto font-mono text-xs">{tc.tool}</span>
                 </div>
                 {tc.input && (
@@ -272,7 +279,7 @@ function ToolCallTrace({ toolCalls }: { toolCalls: ToolCall[] }) {
                   </div>
                 )}
                 {tc.output && (
-                  <div className="bg-black/70 rounded p-2.5 text-zinc-200 whitespace-pre-wrap leading-relaxed border border-white/10 font-mono text-xs">
+                  <div className={`rounded p-2.5 whitespace-pre-wrap leading-relaxed border font-mono text-xs ${failed ? "bg-rose-950/40 text-rose-200 border-rose-500/25" : "bg-black/70 text-zinc-200 border-white/10"}`}>
                     {tc.output}
                   </div>
                 )}
@@ -514,10 +521,7 @@ function AssistantMessage({
   const router = useRouter();
   const [copied, setCopied] = useState(false);
   const [savingPage, setSavingPage] = useState(false);
-  const isErrorMsg =
-    msg.text.toLowerCase().includes("connection error") ||
-    msg.text.toLowerCase().includes("failed to fetch") ||
-    msg.text.toLowerCase().includes("error.");
+  const isErrorMsg = Boolean(msg.isError) || isAgentErrorMessage(msg.text);
 
   const copyFull = () => {
     navigator.clipboard.writeText(cleanAiText(msg.text));
@@ -537,12 +541,18 @@ function AssistantMessage({
   };
 
   const hasCalendarAction = msg.toolCalls?.some(
-    (tc) => tc.tool === "create_calendar_event" || tc.tool === "update_calendar_event"
+    (tc) =>
+      (tc.tool === "create_calendar_event" || tc.tool === "update_calendar_event") &&
+      !isFailedToolOutput(tc.output)
   );
   const hasPageAction = msg.toolCalls?.some(
-    (tc) => tc.tool === "create_page" || tc.tool === "update_page"
+    (tc) =>
+      (tc.tool === "create_page" || tc.tool === "update_page") &&
+      !isFailedToolOutput(tc.output)
   );
-  const hasMemoryAction = msg.toolCalls?.some((tc) => tc.tool === "remember_fact");
+  const hasMemoryAction = msg.toolCalls?.some(
+    (tc) => tc.tool === "remember_fact" && !isFailedToolOutput(tc.output)
+  );
 
   return (
     <div className="group flex gap-3.5 py-2 max-w-4xl mx-auto w-full">
@@ -586,7 +596,11 @@ function AssistantMessage({
               </button>
             )}
             {hasPageAction && (() => {
-              const pageTool = msg.toolCalls?.find((tc) => tc.tool === "create_page" || tc.tool === "update_page");
+              const pageTool = msg.toolCalls?.find(
+                (tc) =>
+                  (tc.tool === "create_page" || tc.tool === "update_page") &&
+                  !isFailedToolOutput(tc.output)
+              );
               const createdPageId = pageTool?.output?.match(/ID:\s*([a-f0-9]+)/i)?.[1];
               return (
                 <button
@@ -673,25 +687,20 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
   const isThink = mode === "think";
 
   const PROGRESS_STEPS = [
-    { label: "Understanding your request", icon: "🧠", durationMs: 2500 },
-    { label: isDeep ? "Deep-scanning workspace & web" : "Searching for information", icon: "🔍", durationMs: 4000 },
-    { label: "Generating rich content with blocks", icon: "📝", durationMs: 5000 },
-    { label: "Finalizing and formatting page", icon: "✨", durationMs: 6000 },
+    { label: "Understanding your request", durationMs: 2500 },
+    {
+      label: isDeep
+        ? "Searching your workspace and the web"
+        : isThink
+          ? "Thinking through the details"
+          : "Finding relevant context",
+      durationMs: 4000,
+    },
+    { label: "Writing a response", durationMs: 5000 },
+    { label: "Finishing up", durationMs: 6000 },
   ];
 
   const [activeStep, setActiveStep] = useState(0);
-  const [elapsed, setElapsed] = useState(0);
-  const startRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    startRef.current = Date.now();
-    const timer = setInterval(() => {
-      if (startRef.current !== null) {
-        setElapsed(Math.floor((Date.now() - startRef.current) / 1000));
-      }
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     const timeouts: ReturnType<typeof setTimeout>[] = [];
@@ -705,127 +714,31 @@ function AgentProgressIndicator({ mode = "fast", personaName = "Notion Agent" }:
     return () => timeouts.forEach(clearTimeout);
   }, []);
 
-  const accentStyle = isDeep
-    ? {
-        dotColor: "bg-purple-400",
-        glowColor: "rgba(168,85,247,0.15)",
-        borderGlow: "border-purple-500/20",
-        badge: "text-purple-400 border-purple-500/30 bg-purple-500/10",
-        icon: "bg-purple-500/20 border border-purple-500/40",
-        bar: "from-purple-500 to-purple-400",
-      }
-    : isThink
-      ? {
-          dotColor: "bg-amber-400",
-          glowColor: "rgba(245,158,11,0.15)",
-          borderGlow: "border-amber-500/20",
-          badge: "text-amber-400 border-amber-500/30 bg-amber-500/10",
-          icon: "bg-amber-500/20 border border-amber-500/40",
-          bar: "from-amber-500 to-amber-400",
-        }
-      : {
-          dotColor: "bg-cyan-400",
-          glowColor: "rgba(6,182,212,0.15)",
-          borderGlow: "border-cyan-500/20",
-          badge: "text-cyan-400 border-cyan-500/30 bg-cyan-500/10",
-          icon: "bg-cyan-500/20 border border-cyan-500/40",
-          bar: "from-cyan-500 to-cyan-400",
-        };
-
   return (
-    <div className="flex gap-3.5 py-3 max-w-4xl mx-auto w-full">
+    <div className="flex gap-3.5 py-4 max-w-4xl mx-auto w-full" role="status" aria-live="polite">
       <div className="shrink-0 mt-0.5">
         <AnimatedBotLogo
           size="sm"
           state={isDeep ? "deepsearch" : isThink ? "thinking" : "fast"}
-          showStatusBadge={true}
+          showStatusBadge={false}
         />
       </div>
 
-      <div className="flex-1 min-w-0">
-        {/* Progress Card */}
-        <div
-          className={`rounded-xl border ${accentStyle.borderGlow} bg-black/40 backdrop-blur-xl overflow-hidden`}
-          style={{ boxShadow: `0 0 30px ${accentStyle.glowColor}, inset 0 1px 0 rgba(255,255,255,0.06)` }}
-        >
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.06]">
-            <div className="flex items-center gap-2">
-              <div className={`h-2 w-2 rounded-full ${accentStyle.dotColor} animate-pulse`} />
-              <span className="text-xs font-semibold text-white tracking-wide">{personaName}</span>
-              <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${accentStyle.badge} uppercase tracking-wider font-bold`}>
-                {isDeep ? "DEEP SEARCH" : isThink ? "REASONING" : "EXECUTING"}
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 text-zinc-500">
-              <Loader2 className="h-3 w-3 animate-spin" />
-              <span className="text-[10px] font-mono tabular-nums">{elapsed}s</span>
-            </div>
-          </div>
-
-          {/* Steps Timeline */}
-          <div className="px-4 py-3 space-y-0">
-            {PROGRESS_STEPS.map((step, idx) => {
-              const isActive = idx === activeStep;
-              const isCompleted = idx < activeStep;
-              const isPending = idx > activeStep;
-
-              return (
-                <div key={idx} className="flex items-start gap-3 relative">
-                  {/* Vertical connector line */}
-                  {idx < PROGRESS_STEPS.length - 1 && (
-                    <div
-                      className={`absolute left-[9px] top-[22px] w-px h-[calc(100%-2px)] transition-colors duration-500 ${
-                        isCompleted ? "bg-emerald-500/50" : "bg-white/[0.06]"
-                      }`}
-                    />
-                  )}
-
-                  {/* Step indicator dot */}
-                  <div className="relative z-10 mt-0.5 shrink-0">
-                    {isCompleted ? (
-                      <div className="h-[18px] w-[18px] rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
-                        <CheckCircle2 className="h-3 w-3 text-emerald-400" />
-                      </div>
-                    ) : isActive ? (
-                      <div className={`h-[18px] w-[18px] rounded-full ${accentStyle.icon} flex items-center justify-center`}>
-                        <div className={`h-2 w-2 rounded-full ${accentStyle.dotColor} animate-ping`} />
-                      </div>
-                    ) : (
-                      <div className="h-[18px] w-[18px] rounded-full bg-white/[0.04] border border-white/[0.08] flex items-center justify-center">
-                        <div className="h-1.5 w-1.5 rounded-full bg-zinc-700" />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Step text */}
-                  <div className={`pb-3 transition-all duration-300 ${isPending ? "opacity-30" : "opacity-100"}`}>
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm leading-none">{step.icon}</span>
-                      <span className={`text-[13px] font-medium transition-colors duration-300 ${
-                        isActive ? "text-white" : isCompleted ? "text-zinc-400" : "text-zinc-600"
-                      }`}>
-                        {step.label}
-                        {isActive && (
-                          <span className="inline-flex ml-1.5">
-                            <span className="animate-pulse text-zinc-500">...</span>
-                          </span>
-                        )}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Progress bar */}
-          <div className="h-0.5 w-full bg-white/[0.04]">
-            <div
-              className={`h-full bg-gradient-to-r ${accentStyle.bar} transition-all duration-1000 ease-out`}
-              style={{ width: `${Math.min(100, ((activeStep + 1) / PROGRESS_STEPS.length) * 100)}%` }}
-            />
-          </div>
+      <div className="flex-1 min-w-0 pt-1">
+        <div className="flex items-center gap-2">
+          <span className="text-[13px] font-medium text-zinc-200">{personaName}</span>
+          <span className="text-zinc-600" aria-hidden="true">·</span>
+          <span className="text-xs text-zinc-500">
+            {isDeep ? "Deep search" : isThink ? "Thinking" : "Working"}
+          </span>
+        </div>
+        <div className="mt-1 flex items-center gap-2 text-[13px] text-zinc-400">
+          <span>{PROGRESS_STEPS[activeStep].label}</span>
+          <span className="inline-flex items-center gap-1" aria-hidden="true">
+            <span className="h-1 w-1 rounded-full bg-zinc-500 animate-pulse" />
+            <span className="h-1 w-1 rounded-full bg-zinc-500 animate-pulse [animation-delay:150ms]" />
+            <span className="h-1 w-1 rounded-full bg-zinc-500 animate-pulse [animation-delay:300ms]" />
+          </span>
         </div>
       </div>
     </div>
@@ -1223,19 +1136,24 @@ export default function AgentPage() {
           role: "assistant",
           text: answer,
           toolCalls: Array.isArray(data.toolCalls) ? data.toolCalls : [],
+          isError: Boolean(data.isError) || isAgentErrorMessage(answer),
           timestamp: new Date(),
           mode: activeMode,
         };
 
+        if (assistantMsg.isError) {
+          setHasError(true);
+        }
         setMessages((prev) => [...prev, assistantMsg]);
 
         if (
           (data.toolCalls ?? []).some(
             (tc: ToolCall) =>
-              tc.tool === "create_page" ||
-              tc.tool === "update_page" ||
-              tc.tool === "create_calendar_event" ||
-              tc.tool === "update_calendar_event"
+              (tc.tool === "create_page" ||
+                tc.tool === "update_page" ||
+                tc.tool === "create_calendar_event" ||
+                tc.tool === "update_calendar_event") &&
+              !isFailedToolOutput(tc.output)
           )
         ) {
           useWorkspaceStore.getState().refreshPages();
@@ -1893,30 +1811,32 @@ export default function AgentPage() {
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    aria-pressed={activeMode === "deepsearch"}
                     onClick={() => setActiveMode((curr) => (curr === "deepsearch" ? "fast" : "deepsearch"))}
                     className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                       activeMode === "deepsearch"
-                        ? "bg-white/15 text-white border border-white/25"
+                        ? "agent-mode-pill agent-mode-pill--deep text-white"
                         : "text-zinc-300 hover:text-white hover:bg-white/8"
                     }`}
                     title="Deep search queries workspace & web thoroughly"
                   >
-                    <Search className="h-3 w-3" />
-                    <span>DeepSearch</span>
+                    <Search className="relative z-10 h-3 w-3" />
+                    <span className="relative z-10">DeepSearch</span>
                   </button>
 
                   <button
                     type="button"
+                    aria-pressed={activeMode === "think"}
                     onClick={() => setActiveMode((curr) => (curr === "think" ? "fast" : "think"))}
                     className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                       activeMode === "think"
-                        ? "bg-white/15 text-white border border-white/25"
+                        ? "agent-mode-pill agent-mode-pill--think text-white"
                         : "text-zinc-300 hover:text-white hover:bg-white/8"
                     }`}
                     title="Reason step-by-step before answering"
                   >
-                    <Cpu className="h-3 w-3" />
-                    <span>Think</span>
+                    <Cpu className="relative z-10 h-3 w-3" />
+                    <span className="relative z-10">Think</span>
                   </button>
                 </div>
 

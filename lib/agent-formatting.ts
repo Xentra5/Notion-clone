@@ -107,3 +107,30 @@ export function derivePageTitleFromAnswer(markdown: string): string {
   }
   return "Agent Note";
 }
+
+/**
+ * Detects failed tool outputs returned by the Python RAG agent tools.
+ */
+export function isFailedToolOutput(output: unknown): boolean {
+  const text = String(output ?? "").trim();
+  if (!text) return false;
+  return /^(?:Error(?:\s|:)|Failed\s|Invalid\s|Cannot\s|Search query blocked)/i.test(text);
+}
+
+/**
+ * Detects assistant messages that represent connection, timeout, or service errors.
+ */
+export function isAgentErrorMessage(text: string): boolean {
+  const lower = (text || "").toLowerCase();
+  return (
+    lower.includes("connection error") ||
+    lower.includes("failed to fetch") ||
+    lower.includes("timed out") ||
+    lower.includes("returned an error") ||
+    lower.includes("empty response") ||
+    lower.includes("could not reach the python rag service") ||
+    lower.includes("start the python rag service") ||
+    lower.includes("agent request failed") ||
+    lower.includes("error.")
+  );
+}

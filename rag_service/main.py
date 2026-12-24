@@ -132,6 +132,16 @@ def _build_chroma_filter(workspace_id: str, page_id: Optional[str] = None) -> Di
 
 
 _SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
+_MONGO_ID_RE = re.compile(r"^[a-fA-F0-9]{24}$")
+_MUTATING_TOOLS = {
+    "create_calendar_event",
+    "update_calendar_event",
+    "delete_calendar_event",
+    "create_page",
+    "update_page",
+    "remember_fact",
+}
+_MAX_PAGE_BLOCKS = 2000
 
 
 def _validate_entity_id(entity_id: str) -> Optional[str]:
@@ -139,6 +149,29 @@ def _validate_entity_id(entity_id: str) -> Optional[str]:
     if not _SAFE_ID_RE.match(cleaned):
         return None
     return cleaned
+
+
+def _extract_http_error(resp) -> str:
+    """Safely extract an error message from JSON or HTML/text HTTP error responses."""
+    status = getattr(resp, "status_code", "unknown")
+    try:
+        payload = resp.json()
+        if isinstance(payload, dict):
+            err = payload.get("error") or payload.get("detail")
+            if err:
+                return f"HTTP {status}: {err}"
+    except Exception:
+        pass
+    text = re.sub(r"<[^>]+>", " ", str(getattr(resp, "text", "") or ""))
+    text = re.sub(r"\s+", " ", text).strip()[:200]
+    return f"HTTP {status}: {text}" if text else f"HTTP {status}"
+
+
+def _is_failed_tool_output(output: Any) -> bool:
+    text = str(output or "").strip()
+    if not text:
+        return False
+    return bool(re.match(r"^(?:Error(?:\s|:)|Failed\s|Invalid\s|Cannot\s|Search query blocked)", text, re.I))
 
 
 def _resolve_trusted_nextjs_url(requested_url: str) -> str:
@@ -939,16 +972,35 @@ def _extract_text_content(content) -> str:
 
 
 # ─── LLM Helper ───────────────────────────────────────────────────────────────
+def _get_gemini_models(default_model: str = "gemini-3.5-flash-lite") -> List[str]:
+    env_model = (os.getenv("GEMINI_MODEL") or "").strip()
+    return list(dict.fromkeys([
+        env_model or default_model,
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash",
+    ]))
+
+
+def _llm_kwargs_for_model(model_name: str, api_key: str, *, max_retries: int = 1, timeout: int = 25, temperature: Optional[float] = None, max_output_tokens: Optional[int] = None) -> Dict[str, Any]:
+    kwargs: Dict[str, Any] = {
+        "model": model_name,
+        "google_api_key": api_key,
+        "max_retries": max_retries,
+        "request_timeout": timeout,
+    }
+    if max_output_tokens is not None:
+        kwargs["max_output_tokens"] = max_output_tokens
+    # gemini-3.5-flash-lite / gemini-3.6-flash ignore custom temperature and emit warnings
+    if temperature is not None and not model_name.startswith(("gemini-3.5-flash-lite", "gemini-3.6-flash")):
+        kwargs["temperature"] = temperature
+    return kwargs
+
+
 def _llm(system: str, context: str, user_query: str, api_key: Optional[str], history: Optional[List[dict]] = None) -> str:
     clean_key = (api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip().strip('"').strip("'")
     if clean_key and not clean_key.startswith("your-") and len(clean_key) > 10:
         from langchain_google_genai import ChatGoogleGenerativeAI
-        models_to_try = list(dict.fromkeys([
-            os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
-            "gemini-3.5-flash-lite",
-            "gemini-3.6-flash",
-            "gemini-3.8-flash",
-        ]))
+        models_to_try = _get_gemini_models()
         prior_turns = "\n".join(
             f"{turn.get('role', 'user').title()}: {sanitize_untrusted_text(str(turn.get('text', '')), 2000)}"
             for turn in (history or [])[-12:]
@@ -973,10 +1025,7 @@ def _llm(system: str, context: str, user_query: str, api_key: Optional[str], his
         for m in models_to_try:
             try:
                 llm = ChatGoogleGenerativeAI(
-                    model=m,
-                    google_api_key=clean_key,
-                    max_output_tokens=4096,
-                    temperature=0.4,
+                    **_llm_kwargs_for_model(m, clean_key, max_retries=1, timeout=25, temperature=0.4, max_output_tokens=4096)
                 )
                 res = llm.invoke(lc_messages)
                 if res and res.content:
@@ -996,12 +1045,7 @@ async def _llm_stream(system: str, context: str, user_query: str, api_key: Optio
     clean_key = (api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "").strip().strip('"').strip("'")
     if clean_key and not clean_key.startswith("your-") and len(clean_key) > 10:
         from langchain_google_genai import ChatGoogleGenerativeAI
-        models_to_try = list(dict.fromkeys([
-            os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
-            "gemini-3.5-flash-lite",
-            "gemini-3.6-flash",
-            "gemini-3.8-flash",
-        ]))
+        models_to_try = _get_gemini_models()
         prior_turns = "\n".join(
             f"{turn.get('role', 'user').title()}: {sanitize_untrusted_text(str(turn.get('text', '')), 2000)}"
             for turn in (history or [])[-12:]
@@ -1027,10 +1071,7 @@ async def _llm_stream(system: str, context: str, user_query: str, api_key: Optio
             yielded_any = False
             try:
                 llm = ChatGoogleGenerativeAI(
-                    model=m,
-                    google_api_key=clean_key,
-                    max_output_tokens=4096,
-                    temperature=0.4,
+                    **_llm_kwargs_for_model(m, clean_key, max_retries=1, timeout=25, temperature=0.4, max_output_tokens=4096)
                 )
                 async for chunk in llm.astream(lc_messages):
                     if chunk and chunk.content:
@@ -1159,14 +1200,23 @@ Rules:
 
         try:
             from langchain_google_genai import ChatGoogleGenerativeAI
-            model_name = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
-            llm = ChatGoogleGenerativeAI(
-                model=model_name,
-                google_api_key=api_key.strip(),
-            )
             prompt = f"{SYSTEM}\n\nMeeting Title: {req.title}\n\nFull Transcript:\n{transcript}"
-            res = llm.invoke(prompt)
-            raw = _extract_text_content(res.content) if res and res.content else ""
+            raw = ""
+            last_err = None
+            for model_name in _get_gemini_models():
+                try:
+                    llm = ChatGoogleGenerativeAI(
+                        **_llm_kwargs_for_model(model_name, api_key.strip(), max_retries=1, timeout=25)
+                    )
+                    res = llm.invoke(prompt)
+                    raw = _extract_text_content(res.content) if res and res.content else ""
+                    if raw:
+                        break
+                except Exception as model_err:
+                    last_err = model_err
+                    print(f"[meeting-summary Gemini {model_name} error] {model_err}")
+            if not raw and last_err:
+                raise last_err
             # Robust JSON extraction handling fences or raw text
             json_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", raw, re.DOTALL)
             if json_match:
@@ -1464,6 +1514,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             "location": location,
             "color": color,
         }
+        input_summary = f"{title} ({date}{(' ' + start_time) if start_time else ''})"
         try:
             r = req_lib.post(f"{base_url}/api/calendar", json=payload, headers=headers, timeout=10)
             if r.status_code in (200, 201):
@@ -1474,14 +1525,14 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                     result += f" at {event['startTime']}"
                 if eid:
                     result += f" (ID: {eid})"
-                tool_calls_log.append({"tool": "create_calendar_event", "input": str(payload), "output": result})
+                tool_calls_log.append({"tool": "create_calendar_event", "input": input_summary, "output": result})
                 return result
             else:
-                err = r.json().get("error", r.text)
-                tool_calls_log.append({"tool": "create_calendar_event", "input": str(payload), "output": f"Error: {err}"})
+                err = _extract_http_error(r)
+                tool_calls_log.append({"tool": "create_calendar_event", "input": input_summary, "output": f"Error: {err}"})
                 return f"Failed to create event: {err}"
         except Exception as e:
-            tool_calls_log.append({"tool": "create_calendar_event", "input": str(payload), "output": f"Error: {e}"})
+            tool_calls_log.append({"tool": "create_calendar_event", "input": input_summary, "output": f"Error: {e}"})
             return f"Error creating calendar event: {e}"
 
     @tool
@@ -1512,21 +1563,23 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
 
         safe_event_id = _validate_entity_id(event_id)
         if not safe_event_id:
+            tool_calls_log.append({"tool": "update_calendar_event", "input": str(event_id), "output": "Invalid event_id format."})
             return "Invalid event_id format."
 
+        input_summary = f"{safe_event_id} ({', '.join(payload.keys()) or 'no fields'})"
         try:
             r = req_lib.patch(f"{base_url}/api/calendar/{safe_event_id}", json=payload, headers=headers, timeout=10)
             if r.status_code == 200:
                 event = r.json().get("event", {})
                 result = f"✅ Calendar event updated: '{event.get('title', 'Event')}' on {event.get('date', '')} at {event.get('startTime', '')}"
-                tool_calls_log.append({"tool": "update_calendar_event", "input": str(payload), "output": result})
+                tool_calls_log.append({"tool": "update_calendar_event", "input": input_summary, "output": result})
                 return result
             else:
-                err = r.json().get("error", r.text)
-                tool_calls_log.append({"tool": "update_calendar_event", "input": str(payload), "output": f"Error: {err}"})
+                err = _extract_http_error(r)
+                tool_calls_log.append({"tool": "update_calendar_event", "input": input_summary, "output": f"Error: {err}"})
                 return f"Failed to update event: {err}"
         except Exception as e:
-            tool_calls_log.append({"tool": "update_calendar_event", "input": str(payload), "output": f"Error: {e}"})
+            tool_calls_log.append({"tool": "update_calendar_event", "input": input_summary, "output": f"Error: {e}"})
             return f"Error updating calendar event: {e}"
 
     @tool
@@ -1540,6 +1593,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         """
         safe_event_id = _validate_entity_id(event_id)
         if not safe_event_id:
+            tool_calls_log.append({"tool": "delete_calendar_event", "input": str(event_id), "output": "Invalid event_id format."})
             return "Invalid event_id format."
         try:
             r = req_lib.delete(f"{base_url}/api/calendar/{safe_event_id}", headers=headers, timeout=10)
@@ -1548,7 +1602,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 tool_calls_log.append({"tool": "delete_calendar_event", "input": event_id, "output": result})
                 return result
             else:
-                err = r.json().get("error", r.text)
+                err = _extract_http_error(r)
                 tool_calls_log.append({"tool": "delete_calendar_event", "input": event_id, "output": f"Error: {err}"})
                 return f"Failed to delete event: {err}"
         except Exception as e:
@@ -1586,8 +1640,9 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 tool_calls_log.append({"tool": "list_calendar_events", "input": str(limit), "output": result})
                 return result
             else:
-                tool_calls_log.append({"tool": "list_calendar_events", "input": str(limit), "output": "Error fetching events"})
-                return "Failed to fetch calendar events."
+                err = _extract_http_error(r)
+                tool_calls_log.append({"tool": "list_calendar_events", "input": str(limit), "output": f"Error: {err}"})
+                return f"Failed to fetch calendar events: {err}"
         except Exception as e:
             tool_calls_log.append({"tool": "list_calendar_events", "input": str(limit), "output": f"Error: {e}"})
             return f"Error fetching calendar events: {e}"
@@ -1628,7 +1683,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 tool_calls_log.append({"tool": "create_page", "input": title, "output": result})
                 return result
             else:
-                err = r.json().get("error", r.text)
+                err = _extract_http_error(r)
                 tool_calls_log.append({"tool": "create_page", "input": title, "output": f"Error: {err}"})
                 return f"Failed to create page: {err}"
         except Exception as e:
@@ -1646,13 +1701,14 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         Returns:
             Confirmation of page update.
         """
-        safe_page_id = _validate_entity_id(page_id)
-        if not safe_page_id:
-            return "Invalid page_id format."
+        safe_page_id = (page_id or "").strip()
+        if not _MONGO_ID_RE.match(safe_page_id):
+            tool_calls_log.append({"tool": "update_page", "input": safe_page_id, "output": "Invalid page_id format (expected 24-character hex MongoDB ID)."})
+            return "Invalid page_id format (expected 24-character hex MongoDB ID)."
         try:
             get_res = req_lib.get(f"{base_url}/api/pages/{safe_page_id}", headers=headers, timeout=10)
             if get_res.status_code != 200:
-                err = get_res.json().get("error", get_res.text) if get_res.text else f"HTTP {get_res.status_code}"
+                err = _extract_http_error(get_res)
                 tool_calls_log.append({"tool": "update_page", "input": page_id, "output": f"Error: {err}"})
                 return f"Failed to load existing page before update: {err}"
 
@@ -1663,6 +1719,10 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             new_blocks = list(existing_blocks)
             if content_to_append.strip():
                 append_blocks = _markdown_to_blocks(content_to_append)
+                if len(new_blocks) + len(append_blocks) > _MAX_PAGE_BLOCKS:
+                    msg = f"Cannot append {len(append_blocks)} blocks: page would exceed the {_MAX_PAGE_BLOCKS}-block limit."
+                    tool_calls_log.append({"tool": "update_page", "input": page_id, "output": msg})
+                    return msg
                 for b in append_blocks:
                     b["id"] = f"agent-block-{uuid.uuid4().hex[:8]}"
                     new_blocks.append(b)
@@ -1674,10 +1734,10 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             r = req_lib.patch(f"{base_url}/api/pages/{safe_page_id}", json=patch_payload, headers=headers, timeout=10)
             if r.status_code == 200:
                 result = f"✅ Page '{current_title}' (ID: {page_id}) updated with new content."
-                tool_calls_log.append({"tool": "update_page", "input": f"{page_id} - {title}", "output": result})
+                tool_calls_log.append({"tool": "update_page", "input": f"{page_id} - {title}" if title else page_id, "output": result})
                 return result
             else:
-                err = r.json().get("error", r.text)
+                err = _extract_http_error(r)
                 tool_calls_log.append({"tool": "update_page", "input": page_id, "output": f"Error: {err}"})
                 return f"Failed to update page: {err}"
         except Exception as e:
@@ -1708,8 +1768,9 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 tool_calls_log.append({"tool": "list_pages", "input": str(limit), "output": result})
                 return result
             else:
-                tool_calls_log.append({"tool": "list_pages", "input": str(limit), "output": "Error fetching pages"})
-                return "Failed to fetch pages."
+                err = _extract_http_error(r)
+                tool_calls_log.append({"tool": "list_pages", "input": str(limit), "output": f"Error: {err}"})
+                return f"Failed to fetch pages: {err}"
         except Exception as e:
             tool_calls_log.append({"tool": "list_pages", "input": str(limit), "output": f"Error: {e}"})
             return f"Error fetching pages: {e}"
@@ -1762,8 +1823,9 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 tool_calls_log.append({"tool": "remember_fact", "input": fact, "output": result})
                 return result
             else:
-                tool_calls_log.append({"tool": "remember_fact", "input": fact, "output": "Failed to store memory"})
-                return "Failed to save memory to database."
+                err = _extract_http_error(r)
+                tool_calls_log.append({"tool": "remember_fact", "input": fact, "output": f"Failed to store memory: {err}"})
+                return f"Failed to save memory to database: {err}"
         except Exception as e:
             tool_calls_log.append({"tool": "remember_fact", "input": fact, "output": f"Error: {e}"})
             return f"Error storing memory: {e}"
@@ -1853,11 +1915,30 @@ def run_agent(req: AgentRequest, x_workspace_id: Optional[str] = Header(None, al
         tools = _build_agent_tools(trusted_base_url, req.sessionToken, req.workspaceId, tool_calls_log)
         tools_map = {t.name: t for t in tools}
 
-        llm = ChatGoogleGenerativeAI(
-            model=os.getenv("GEMINI_MODEL", "gemini-3.8-flash"),
-            google_api_key=api_key,
-            temperature=0.1,
-        )
+        agent_models = _get_gemini_models()
+        active_model_idx = [0]
+        agent_deadline = time.monotonic() + 75.0
+
+        def _invoke_agent_llm(msgs, use_tools: bool = True):
+            last_err = None
+            for idx in range(active_model_idx[0], len(agent_models)):
+                remaining = agent_deadline - time.monotonic()
+                if remaining <= 3:
+                    break
+                m_name = agent_models[idx]
+                per_call_timeout = max(5, min(20, int(remaining)))
+                try:
+                    candidate = ChatGoogleGenerativeAI(
+                        **_llm_kwargs_for_model(m_name, api_key, max_retries=1, timeout=per_call_timeout, temperature=0.1)
+                    )
+                    runnable = candidate.bind_tools(tools) if use_tools else candidate
+                    result = runnable.invoke(msgs)
+                    active_model_idx[0] = idx
+                    return result
+                except Exception as model_err:
+                    last_err = model_err
+                    print(f"[/agent model {m_name} error] {model_err}")
+            raise last_err or TimeoutError("Agent exceeded time budget before completing.")
 
         import datetime
         today_dt = datetime.datetime.now()
@@ -1947,7 +2028,12 @@ CRITICAL EXECUTION RULES:
    - Compute relative dates ("tomorrow", "this Thursday", "next Monday") accurately.
    - For 12-hour times like "3pm", convert to 24-hour format "15:00".
 
-4. TONE & EXECUTIVE-LEVEL CHAT RESPONSE:
+4. STRICT HONESTY ON TOOL ERRORS:
+   - If any tool returns an error (e.g., `Error:`, `Failed to`, `Unauthorized`, `HTTP 401/403/500`), NEVER claim the action succeeded and NEVER say you created, updated, deleted, or saved the item.
+   - Do NOT retry the same failing call blindly if it returned `401 Unauthorized` or `403 Forbidden`.
+   - Clearly explain which action failed and include the error message from the tool output.
+
+5. TONE & EXECUTIVE-LEVEL CHAT RESPONSE:
    - NEVER give a brief or dismissive answer like "I've created the page."
    - Always provide a rich, structured executive summary directly in your chat response:
      * State the exact page created and its location (Private / Shared)
@@ -1967,15 +2053,12 @@ CRITICAL EXECUTION RULES:
                 messages.append(AIMessage(content=text))
         messages.append(HumanMessage(content=req.message))
 
-        # Invoke model with LangChain tools bound
-        llm_with_tools = llm.bind_tools(tools)
-        
-        # Multi-step tool execution loop (up to 4 steps)
-        max_steps = 4
-        curr_msg = llm_with_tools.invoke(messages)
+        # Multi-step tool execution loop (up to 3 steps, bounded by agent_deadline)
+        max_steps = 3
+        curr_msg = _invoke_agent_llm(messages, use_tools=True)
         steps = 0
 
-        while getattr(curr_msg, "tool_calls", None) and steps < max_steps:
+        while getattr(curr_msg, "tool_calls", None) and steps < max_steps and time.monotonic() < agent_deadline - 5:
             messages.append(curr_msg)
             steps += 1
             for tc in curr_msg.tool_calls:
@@ -1991,14 +2074,35 @@ CRITICAL EXECUTION RULES:
                     messages.append(ToolMessage(content=safe_tool_out, tool_call_id=t_id))
 
             # Allow the agent to call another tool (e.g. create_page after web_search)
-            if steps < max_steps:
-                curr_msg = llm_with_tools.invoke(messages)
+            if steps < max_steps and time.monotonic() < agent_deadline - 10:
+                curr_msg = _invoke_agent_llm(messages, use_tools=True)
             else:
-                curr_msg = llm.invoke(messages)
+                curr_msg = _invoke_agent_llm(messages, use_tools=False)
 
-        answer = scan_and_redact_output(
-            _extract_text_content(curr_msg.content) or "I processed your request."
-        )
+        answer_text = _extract_text_content(curr_msg.content) or "I processed your request."
+
+        # Deterministic safety net: never silently claim success if a mutating tool failed with no later success
+        succeeded_tools = {tc["tool"] for tc in tool_calls_log if not _is_failed_tool_output(tc.get("output"))}
+        unresolved_failures = [
+            tc for tc in tool_calls_log
+            if tc.get("tool") in _MUTATING_TOOLS
+            and _is_failed_tool_output(tc.get("output"))
+            and tc.get("tool") not in succeeded_tools
+        ]
+        if unresolved_failures:
+            failure_lines = "\n".join(
+                f"- `{tc['tool']}` failed: {tc['output']}" for tc in unresolved_failures[-3:]
+            )
+            failure_notice = (
+                "⚠️ **Action failed — nothing was saved to your workspace.**\n\n"
+                f"{failure_lines}"
+            )
+            if re.search(r"\b(successfully|created|updated|deleted|saved|scheduled|drafted)\b", answer_text, re.I):
+                answer_text = failure_notice
+            else:
+                answer_text = f"{failure_notice}\n\n{answer_text}"
+
+        answer = scan_and_redact_output(answer_text)
 
         return AgentResponse(
             answer=answer,
