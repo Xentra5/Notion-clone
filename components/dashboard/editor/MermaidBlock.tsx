@@ -90,11 +90,12 @@ export function MermaidBlock({ code: initialCode, onUpdateCode }: MermaidBlockPr
     setError(null);
     try {
       const mermaid = (await import("mermaid")).default;
+      const uiFont = getComputedStyle(document.documentElement).getPropertyValue("--font-ui").trim() || "Inter";
       mermaid.initialize({
         startOnLoad: false,
         theme: document.documentElement.classList.contains("dark") ? "dark" : "default",
         securityLevel: "strict",
-        fontFamily: "Inter, sans-serif",
+        fontFamily: `${uiFont}, "Inter", sans-serif`,
       });
       const id = diagramId.current;
       const { svg } = await mermaid.render(id, src);
@@ -208,7 +209,7 @@ export function MermaidBlock({ code: initialCode, onUpdateCode }: MermaidBlockPr
               onChange={(e) => handleCodeChange(e.target.value)}
               spellCheck={false}
               className="w-full h-full min-h-[280px] p-4 bg-transparent font-mono text-[13px] text-[#cdd6f4] resize-none outline-none leading-relaxed"
-              style={{ fontFamily: "'JetBrains Mono', 'Fira Code', monospace" }}
+              style={{ fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}
               placeholder="Enter Mermaid diagram code..."
             />
           </div>

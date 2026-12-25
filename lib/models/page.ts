@@ -35,6 +35,11 @@ const PageSchema = new Schema(
     userId: { type: String, required: true, index: true },
     title: { type: String, required: true, default: "Untitled" },
     icon: { type: String, default: "📄" },
+    font: {
+      type: String,
+      enum: ["sans", "serif", "mono", "readable"],
+      default: "sans",
+    },
     coverImage: { type: String, default: "" },
     category: {
       type: String,

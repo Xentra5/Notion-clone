@@ -353,7 +353,7 @@ export function CodeBlock({
               background: "transparent",
               fontSize: "14px",
               lineHeight: "1.6",
-              fontFamily: "'SFMono-Regular', 'Consolas', 'Liberation Mono', 'Menlo', monospace",
+              fontFamily: "var(--font-mono), 'JetBrains Mono', 'SFMono-Regular', 'Consolas', monospace",
               minHeight: "52px",
               width: "100%",
               height: "100%",
@@ -378,7 +378,7 @@ export function CodeBlock({
           rows={Math.max(lineCount, 2)}
           className="relative z-10 w-full bg-transparent text-transparent caret-[#37352f] dark:caret-[#e0dfdc] outline-none resize-none font-mono block"
           style={{
-            fontFamily: "'SFMono-Regular', 'Consolas', 'Liberation Mono', 'Menlo', monospace",
+            fontFamily: "var(--font-mono), 'JetBrains Mono', 'SFMono-Regular', 'Consolas', monospace",
             fontSize: "14px",
             lineHeight: "1.6",
             padding: "30px 16px 16px 16px", // top padding for the controls overlay

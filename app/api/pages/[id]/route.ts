@@ -13,6 +13,7 @@ interface RouteParams {
 
 const VALID_CATEGORIES = new Set(["Private", "Shared", "Meetings"]);
 const VALID_PERMISSIONS = new Set(["Private", "Workspace", "Public"]);
+const VALID_FONTS = new Set(["sans", "serif", "mono", "readable"]);
 
 function sanitizeBlockProperties(rawProps: Record<string, unknown>): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
@@ -107,7 +108,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const ownerEmail = access.page.userId.toLowerCase();
-    const { title, blocks, category, icon, coverImage, parentPageId, isStarred, permission, workspaceMeta } = body as Record<string, unknown>;
+    const { title, blocks, category, icon, font, coverImage, parentPageId, isStarred, permission, workspaceMeta } = body as Record<string, unknown>;
 
     // Build update payload from only the allowed & validated fields
     const $set: Record<string, unknown> = {};
@@ -157,6 +158,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
     if (icon !== undefined && typeof icon === "string") {
       $set.icon = icon.slice(0, 512);
+    }
+    if (font !== undefined) {
+      if (typeof font !== "string" || !VALID_FONTS.has(font)) {
+        return NextResponse.json({ error: "Invalid font" }, { status: 400 });
+      }
+      $set.font = font;
     }
     if (coverImage !== undefined && typeof coverImage === "string") {
       $set.coverImage = coverImage.slice(0, 2048);

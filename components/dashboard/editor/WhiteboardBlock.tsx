@@ -211,7 +211,8 @@ export function WhiteboardBlock({ initialData, onUpdateData }: WhiteboardBlockPr
         }
       } else if (cmd.kind === "text") {
         ctx.fillStyle = cmd.color;
-        ctx.font = `${cmd.fontSize}px "Inter", sans-serif`;
+        const handFont = getComputedStyle(document.documentElement).getPropertyValue("--font-hand").trim();
+        ctx.font = `${Math.round(cmd.fontSize * 1.15)}px ${handFont ? `${handFont}, ` : ""}"Caveat", cursive, sans-serif`;
         ctx.fillText(cmd.text, cmd.x, cmd.y);
       }
       ctx.restore();

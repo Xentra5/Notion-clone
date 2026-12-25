@@ -4,7 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   computeDocumentStats,
+  getPageFontClassName,
   hasInlineHtml,
+  normalizePageFont,
+  PAGE_FONTS,
   sanitizeInlineHtml,
   stripInlineHtml,
 } from "../lib/editor-utils.ts";
@@ -74,4 +77,18 @@ test("Toolbar.tsx includes every non-AI block type from SlashCommandMenu.tsx", (
   for (const t of slashTypes) {
     assert.ok(toolbarTypes.has(t), `Expected Toolbar.tsx to include block type "${t}" from SlashCommandMenu.tsx`);
   }
+});
+
+test("PAGE_FONTS and normalizePageFont handle valid and invalid font ids", () => {
+  assert.deepEqual(
+    PAGE_FONTS.map((f) => f.id),
+    ["sans", "serif", "mono", "readable"]
+  );
+  assert.equal(normalizePageFont("serif"), "serif");
+  assert.equal(normalizePageFont("mono"), "mono");
+  assert.equal(normalizePageFont("readable"), "readable");
+  assert.equal(normalizePageFont("comic-sans"), "sans");
+  assert.equal(normalizePageFont(null), "sans");
+  assert.equal(getPageFontClassName("serif"), "page-font-serif");
+  assert.equal(getPageFontClassName("readable"), "page-font-readable");
 });

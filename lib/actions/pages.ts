@@ -6,6 +6,7 @@
  */
 
 import { localStore } from "@/lib/storage/local-store";
+import type { PageFont } from "@/lib/editor-utils";
 
 export interface PageBlock {
   id: string;
@@ -52,6 +53,7 @@ export interface Page {
   userId: string;
   title: string;
   icon: string;
+  font?: PageFont;
   coverImage?: string;
   category: "Private" | "Shared" | "Meetings";
   parentPageId?: string | null;
@@ -258,6 +260,7 @@ function buildOptimisticPage(id: string, data?: PageMutationPayload): Page {
 export async function createPage(data?: {
   title?: string;
   icon?: string;
+  font?: PageFont;
   coverImage?: string;
   category?: "Private" | "Shared" | "Meetings";
   parentPageId?: string;
@@ -323,7 +326,7 @@ export async function createPage(data?: {
 // PATCH /api/pages/[id] — optimistic local update + write-through network sync
 export async function updatePage(
   id: string,
-  data: Partial<Pick<Page, "title" | "blocks" | "category" | "icon" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">> & {
+  data: Partial<Pick<Page, "title" | "blocks" | "category" | "icon" | "font" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">> & {
     parentPageId?: string | null;
   }
 ): Promise<Page> {

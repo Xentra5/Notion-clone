@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Check, ChevronDown, CircleAlert, Cloud, ImagePlus, ListTree, Plus, Sparkles, SquarePen } from "lucide-react";
 import { EmojiDropdown } from "./EmojiPicker";
 import { PageIcon } from "../page-icon";
-import type { HeadingOutlineItem } from "@/lib/editor-utils";
+import { PAGE_FONTS, type HeadingOutlineItem, type PageFont } from "@/lib/editor-utils";
 
 export interface EditorHeaderProps {
   pageEmoji: string;
@@ -28,6 +28,8 @@ export interface EditorHeaderProps {
   onJumpToHeading?: (headingId: string) => void;
   isGhostwriterEnabled?: boolean;
   onToggleGhostwriter?: () => void;
+  pageFont?: PageFont;
+  onFontChange?: (font: PageFont) => void;
 }
 
 export function EditorHeader({
@@ -35,9 +37,11 @@ export function EditorHeader({
   onEmojiClick, onEmojiSelect, onEmojiClose, onAddCover, onAddSubPage,
   onTitleChange, onTitleBlur, onTitleKeyDown, saveStatus, blockCount,
   wordCount = 0, readingMinutes = 0, headings = [], onJumpToHeading,
-  isGhostwriterEnabled, onToggleGhostwriter,
+  isGhostwriterEnabled, onToggleGhostwriter, pageFont = "sans", onFontChange,
 }: EditorHeaderProps) {
   const [showOutline, setShowOutline] = useState(false);
+  const [showFontMenu, setShowFontMenu] = useState(false);
+  const activeFont = PAGE_FONTS.find((f) => f.id === pageFont) ?? PAGE_FONTS[0];
   const status = saveStatus === "saving"
     ? { label: "Saving changes", icon: <Cloud className="h-3 w-3 animate-pulse" />, className: "text-muted-foreground" }
     : saveStatus === "saved"
@@ -100,6 +104,62 @@ export function EditorHeader({
               <span>Outline ({headings.length})</span>
               <ChevronDown className={`h-3 w-3 transition-transform ${showOutline ? "rotate-180" : ""}`} />
             </button>
+          </>
+        )}
+        {onFontChange && (
+          <>
+            <span className="hidden h-3 w-px bg-border sm:block" />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowFontMenu((prev) => !prev)}
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-medium text-[11px] transition cursor-pointer ${
+                  showFontMenu || pageFont !== "sans"
+                    ? "bg-foreground/10 text-foreground"
+                    : "bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground"
+                }`}
+                title="Change page typography"
+              >
+                <span className={`font-semibold text-[11px] ${activeFont.className}`}>Aa</span>
+                <span>{activeFont.label}</span>
+                <ChevronDown className={`h-3 w-3 transition-transform ${showFontMenu ? "rotate-180" : ""}`} />
+              </button>
+              {showFontMenu && (
+                <>
+                  <div className="fixed inset-0 z-30" onClick={() => setShowFontMenu(false)} />
+                  <div className="absolute left-0 top-full mt-1.5 z-40 w-56 rounded-xl border border-border bg-popover p-1.5 shadow-lg animate-in fade-in zoom-in-95 duration-100">
+                    <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Page Font
+                    </div>
+                    {PAGE_FONTS.map((opt) => {
+                      const selected = opt.id === pageFont;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            onFontChange(opt.id);
+                            setShowFontMenu(false);
+                          }}
+                          className={`w-full flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition cursor-pointer ${
+                            selected ? "bg-accent text-accent-foreground" : "hover:bg-accent/60 text-foreground"
+                          }`}
+                        >
+                          <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/70 bg-background text-sm font-semibold ${opt.className}`}>
+                            Ag
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-xs font-medium leading-tight">{opt.label}</span>
+                            <span className="block truncate text-[10px] text-muted-foreground">{opt.familyLabel}</span>
+                          </span>
+                          {selected && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
           </>
         )}
         {onToggleGhostwriter && (

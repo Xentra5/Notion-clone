@@ -144,7 +144,7 @@ export function MathBlock({ code: initialCode, onUpdateCode, displayMode = true 
                 onClick={(e) => e.stopPropagation()}
                 rows={3}
                 className="w-full pt-6 pb-3 pl-8 pr-3 bg-transparent font-mono text-[13px] text-[#cdd6f4] resize-none outline-none leading-relaxed"
-                style={{ fontFamily: "'JetBrains Mono', 'Fira Code', monospace" }}
+                style={{ fontFamily: "var(--font-mono), 'JetBrains Mono', monospace" }}
                 placeholder="Enter LaTeX here..."
               />
               <div className="absolute bottom-2 right-3 text-[10px] font-mono text-[#555] select-none">

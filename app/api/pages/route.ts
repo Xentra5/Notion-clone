@@ -26,7 +26,7 @@ export async function GET(request: NextRequest) {
       userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
-      .select("_id userId title icon coverImage category parentPageId isAiMeetingNote isStarred permission workspaceMeta createdAt updatedAt deletedAt")
+      .select("_id userId title icon font coverImage category parentPageId isAiMeetingNote isStarred permission workspaceMeta createdAt updatedAt deletedAt")
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -54,13 +54,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    const { title, category, parentPageId, isAiMeetingNote, blocks, icon, coverImage, isStarred, permission, workspaceMeta } = body as {
+    const { title, category, parentPageId, isAiMeetingNote, blocks, icon, font, coverImage, isStarred, permission, workspaceMeta } = body as {
       title?: unknown;
       category?: unknown;
       parentPageId?: unknown;
       isAiMeetingNote?: unknown;
       blocks?: unknown;
       icon?: unknown;
+      font?: unknown;
       coverImage?: unknown;
       isStarred?: unknown;
       permission?: unknown;
@@ -129,6 +130,7 @@ export async function POST(request: NextRequest) {
       userId: userEmail,
       title: pageTitle,
       icon: typeof icon === "string" && icon.trim() ? icon : "📄",
+      font: font === "serif" || font === "mono" || font === "readable" ? font : "sans",
       coverImage: typeof coverImage === "string" ? coverImage : "",
       category: pageCategory,
       parentPageId: parentId,

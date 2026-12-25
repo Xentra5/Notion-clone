@@ -35,7 +35,14 @@ import { parseMarkdownToBlocks } from "@/lib/markdown-blocks";
 import { InlineAiSelectionMenu, type InlineFormatCommand } from "./InlineAiSelectionMenu";
 import { InlineAiGenerator } from "./InlineAiGenerator";
 import { useGhostwriter } from "@/hooks/use-ghostwriter";
-import { computeDocumentStats, sanitizeInlineHtml, stripInlineHtml } from "@/lib/editor-utils";
+import {
+  computeDocumentStats,
+  getPageFontClassName,
+  normalizePageFont,
+  sanitizeInlineHtml,
+  stripInlineHtml,
+  type PageFont,
+} from "@/lib/editor-utils";
 import { isSafeHref } from "@/lib/agent-formatting";
 import {
   Plus,
@@ -50,6 +57,7 @@ export interface EditorProps {
   initialBlocks?: ChecklistItem[];
   initialCoverImage?: string;
   initialIcon?: string;
+  initialFont?: PageFont;
   isAiMeetingNote?: boolean;
   childPages?: Page[];
   onUserEdit?: () => void;
@@ -66,9 +74,10 @@ function makeBlock(type: BlockType = "paragraph", text = ""): ChecklistItem {
 }
 
 // ── Main Editor ───────────────────────────────────────────────────────────────
-export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, isAiMeetingNote, childPages, onUserEdit, onSelectSubPage }: EditorProps) {
+export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, initialFont, isAiMeetingNote, childPages, onUserEdit, onSelectSubPage }: EditorProps) {
   const router = useRouter();
   const [pageEmoji, setPageEmoji] = useState(initialIcon || "📄");
+  const [pageFont, setPageFont] = useState<PageFont>(() => normalizePageFont(initialFont));
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [currentTitle, setCurrentTitle] = useState(activeTitle);
   const [coverUrl, setCoverUrl] = useState<string | undefined>(initialCoverImage);
@@ -166,6 +175,27 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
   useEffect(() => {
     if (initialIcon) setPageEmoji(initialIcon);
   }, [initialIcon]);
+
+  useEffect(() => {
+    if (initialFont) setPageFont(normalizePageFont(initialFont));
+  }, [initialFont]);
+
+  const handleFontChange = useCallback(
+    async (nextFont: PageFont) => {
+      markDirty();
+      setPageFont(nextFont);
+      if (!pageId) return;
+      try {
+        await updatePage(pageId, { font: nextFont });
+        window.dispatchEvent(
+          new CustomEvent("page-updated", { detail: { font: nextFont, updatedAt: new Date() } })
+        );
+      } catch (err) {
+        console.error("Failed to update page font:", err);
+      }
+    },
+    [pageId, markDirty]
+  );
 
   const handleEmojiChange = useCallback(
     async (newEmoji: string) => {
@@ -1143,7 +1173,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
 
   return (
     <div
-      className="flex-1 bg-background text-foreground overflow-y-auto relative font-sans"
+      className={`flex-1 bg-background text-foreground overflow-y-auto relative ${getPageFontClassName(pageFont)}`}
       onClick={e => {
         setShowEmojiPicker(false);
         const target = e.target as HTMLElement;
@@ -1240,6 +1270,8 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
           onJumpToHeading={handleJumpToHeading}
           isGhostwriterEnabled={isGhostwriterEnabled}
           onToggleGhostwriter={toggleGhostwriter}
+          pageFont={pageFont}
+          onFontChange={handleFontChange}
         />
 
         {/* Blocks */}

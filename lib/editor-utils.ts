@@ -178,3 +178,57 @@ export function computeDocumentStats(
     headings,
   };
 }
+
+export type PageFont = "sans" | "serif" | "mono" | "readable";
+
+export interface PageFontOption {
+  id: PageFont;
+  label: string;
+  familyLabel: string;
+  description: string;
+  className: string;
+}
+
+export const PAGE_FONTS: PageFontOption[] = [
+  {
+    id: "sans",
+    label: "Default",
+    familyLabel: "Plus Jakarta Sans",
+    description: "Clean modern workspace sans",
+    className: "page-font-sans",
+  },
+  {
+    id: "serif",
+    label: "Serif",
+    familyLabel: "Newsreader",
+    description: "Editorial reading & essays",
+    className: "page-font-serif",
+  },
+  {
+    id: "mono",
+    label: "Mono",
+    familyLabel: "JetBrains Mono",
+    description: "Technical specs & code notes",
+    className: "page-font-mono",
+  },
+  {
+    id: "readable",
+    label: "Readable",
+    familyLabel: "Lexend",
+    description: "High-legibility long-form mode",
+    className: "page-font-readable",
+  },
+];
+
+const VALID_PAGE_FONTS = new Set<PageFont>(["sans", "serif", "mono", "readable"]);
+
+export function normalizePageFont(raw: unknown): PageFont {
+  if (typeof raw === "string" && VALID_PAGE_FONTS.has(raw as PageFont)) {
+    return raw as PageFont;
+  }
+  return "sans";
+}
+
+export function getPageFontClassName(font: PageFont): string {
+  return PAGE_FONTS.find((f) => f.id === font)?.className ?? "page-font-sans";
+}

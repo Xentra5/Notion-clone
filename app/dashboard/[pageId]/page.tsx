@@ -305,6 +305,7 @@ export default function PageRoute({ params }: PageRouteProps) {
       initialBlocks={initialBlocks}
       initialCoverImage={page.coverImage}
       initialIcon={page.icon || "📄"}
+      initialFont={page.font}
       isAiMeetingNote={Boolean(page.isAiMeetingNote)}
       childPages={childPages}
       onUserEdit={handleUserEdit}
