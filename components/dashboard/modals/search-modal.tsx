@@ -12,6 +12,7 @@ import {
 import { getPages, type Page } from "@/lib/actions/pages";
 import { useRouter } from "next/navigation";
 import { PageIcon } from "../page-icon";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface SearchModalProps {
   isOpen: boolean;
@@ -163,7 +164,17 @@ export function SearchModal({ isOpen, onClose, onSelectPage }: SearchModalProps)
         {/* Scrollable Results */}
         <div className="max-h-[420px] overflow-y-auto p-2 space-y-4 text-xs custom-scrollbar">
           {loading ? (
-            <div className="py-8 text-center text-[#777777]">Loading pages...</div>
+            <div aria-label="Loading pages" aria-busy="true" className="space-y-2 px-2 py-3">
+              {[0, 1, 2, 3].map((item) => (
+                <div key={item} className="flex items-center gap-3 rounded-lg px-2 py-2">
+                  <Skeleton className="h-8 w-8 rounded-lg bg-white/10" />
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-3.5 w-2/3 bg-white/10" />
+                    <Skeleton className="h-3 w-1/3 bg-white/10" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : filteredPages.length > 0 ? (
             <div>
               <div className="px-3 py-1 text-[11px] font-semibold text-[#777777] uppercase tracking-wider">

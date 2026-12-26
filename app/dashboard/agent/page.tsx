@@ -1749,7 +1749,8 @@ export default function AgentPage() {
               )}
 
               {/* ── Tool chips row ── */}
-              <div className="flex items-center gap-1 px-3 pt-2.5 pb-2 border-b border-white/[0.06] overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1.5 px-3 pt-2.5 pb-2 border-b border-white/[0.06] overflow-x-auto no-scrollbar">
+                <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Shortcuts</span>
                 {AGENT_SKILLS.map((skill) => {
                   const Icon = skill.icon;
                   const isSelected = selectedSkills.includes(skill.id);
@@ -1758,7 +1759,7 @@ export default function AgentPage() {
                       key={skill.id}
                       type="button"
                       onClick={() => toggleSkill(skill.id)}
-                      className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-mono font-medium transition shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                      className={`inline-flex min-h-8 items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium transition shrink-0 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
                         isSelected
                           ? "bg-white/90 text-zinc-950 shadow-sm"
                           : "text-zinc-300 hover:text-white hover:bg-white/8"
@@ -1798,22 +1799,24 @@ export default function AgentPage() {
                 value={input}
                 onChange={handleInputChange}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask anything — I can search, plan, write, and organise your workspace…"
+                placeholder="Ask about your workspace, plan work, or draft a page…"
                 rows={1}
                 disabled={isLoading}
-                className="w-full resize-none bg-transparent text-[15px] text-white/90 placeholder:text-zinc-400 outline-none leading-relaxed max-h-[180px] disabled:opacity-40 font-normal px-4 pt-3 pb-2"
-                style={{ minHeight: "44px" }}
+                className="w-full resize-none bg-transparent text-base text-white placeholder:text-zinc-400 outline-none leading-relaxed max-h-[180px] disabled:opacity-40 font-normal px-4 pt-4 pb-3"
+                style={{ minHeight: "64px" }}
               />
 
               {/* ── Bottom action row ── */}
-              <div className="flex items-center justify-between px-3 pb-2.5 pt-1.5">
+              <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-1.5">
                 {/* Mode toggles */}
-                <div className="flex items-center gap-1">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="mr-0.5 hidden text-[10px] font-semibold uppercase tracking-wide text-zinc-500 sm:inline">Mode</span>
                   <button
                     type="button"
                     aria-pressed={activeMode === "deepsearch"}
+                    aria-label="DeepSearch mode: search workspace and web more thoroughly"
                     onClick={() => setActiveMode((curr) => (curr === "deepsearch" ? "fast" : "deepsearch"))}
-                    className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                    className={`flex min-h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
                       activeMode === "deepsearch"
                         ? "agent-mode-pill agent-mode-pill--deep text-white"
                         : "text-zinc-300 hover:text-white hover:bg-white/8"
@@ -1827,8 +1830,9 @@ export default function AgentPage() {
                   <button
                     type="button"
                     aria-pressed={activeMode === "think"}
+                    aria-label="Think mode: use extended reasoning"
                     onClick={() => setActiveMode((curr) => (curr === "think" ? "fast" : "think"))}
-                    className={`flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                    className={`flex min-h-8 items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70 ${
                       activeMode === "think"
                         ? "agent-mode-pill agent-mode-pill--think text-white"
                         : "text-zinc-300 hover:text-white hover:bg-white/8"
@@ -1843,7 +1847,7 @@ export default function AgentPage() {
                 {/* Send controls */}
                 <div className="flex items-center gap-1.5">
                   {isListening ? (
-                    <button type="button" onClick={toggleVoice} className="flex items-center gap-1 h-6 px-2 rounded-md bg-red-500/15 text-red-300 border border-red-500/25 text-[11px] transition">
+                    <button type="button" onClick={toggleVoice} aria-label="Stop voice input" title="Stop voice input" className="flex min-h-8 items-center gap-1 px-2 rounded-lg bg-red-500/15 text-red-300 border border-red-500/25 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400/70">
                       <span className="flex items-center gap-px h-3">
                         <span className="w-0.5 h-1.5 bg-red-400 animate-pulse rounded-full" />
                         <span className="w-0.5 h-3 bg-red-400 animate-pulse delay-75 rounded-full" />
@@ -1852,7 +1856,7 @@ export default function AgentPage() {
                       <MicOff className="h-3 w-3 ml-0.5" />
                     </button>
                   ) : (
-                    <button type="button" onClick={toggleVoice} className="h-7 w-7 flex items-center justify-center rounded-md text-zinc-300 hover:text-white hover:bg-white/8 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40">
+                    <button type="button" onClick={toggleVoice} aria-label="Start voice input" title="Start voice input" className="h-8 w-8 flex items-center justify-center rounded-lg text-zinc-300 hover:text-white hover:bg-white/8 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/70">
                       <Mic className="h-3.5 w-3.5" />
                     </button>
                   )}
@@ -1861,7 +1865,8 @@ export default function AgentPage() {
                     <button
                       type="button"
                       onClick={stopGeneration}
-                      className="h-7 w-7 rounded-lg bg-red-500/90 hover:bg-red-500 text-white flex items-center justify-center transition active:scale-95"
+                      aria-label="Stop generating"
+                      className="h-8 w-8 rounded-lg bg-red-500/90 hover:bg-red-500 text-white flex items-center justify-center transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-300"
                       title="Stop generating"
                     >
                       <Square className="h-3 w-3 fill-current" />
@@ -1871,10 +1876,11 @@ export default function AgentPage() {
                       type="button"
                       onClick={() => sendMessage(input)}
                       disabled={!canSubmitAgentPrompt(input, selectedSkills.length, isLoading)}
-                      className="h-8 w-8 rounded-lg bg-white hover:bg-zinc-100 text-black flex items-center justify-center transition disabled:opacity-40 disabled:cursor-not-allowed active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/50"
+                      aria-label="Send message"
+                      className="h-9 w-9 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white flex items-center justify-center transition disabled:bg-white/10 disabled:text-zinc-500 disabled:cursor-not-allowed active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-300"
                       title="Send (Enter)"
                     >
-                      <Send className="h-3.5 w-3.5 text-zinc-900 ml-px" />
+                      <Send className="h-3.5 w-3.5 ml-px" />
                     </button>
                   )}
                 </div>

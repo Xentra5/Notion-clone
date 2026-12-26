@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { Brain, Trash2, Plus, X, Sparkles, Loader2, Check } from "lucide-react";
 import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface Memory {
   _id: string;
@@ -159,16 +160,20 @@ export function AgentMemoryModal({ isOpen, onClose, onMemoryChanged }: AgentMemo
         {/* Memory List */}
         <div className="flex-1 overflow-y-auto p-4 space-y-2.5 scrollbar-thin scrollbar-thumb-white/15">
           {isLoading ? (
-            <div className="py-12 flex flex-col items-center justify-center text-zinc-400 space-y-2">
-              <Loader2 className="h-6 w-6 animate-spin text-purple-400" />
-              <p className="text-xs">Loading persistent memories...</p>
+            <div aria-label="Loading memories" aria-busy="true" className="space-y-2.5 py-2">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="space-y-2 rounded-xl border border-white/10 bg-zinc-900/60 p-3.5">
+                  <Skeleton className="h-4 w-4/5 bg-white/10" />
+                  <Skeleton className="h-3 w-28 bg-white/10" />
+                </div>
+              ))}
             </div>
           ) : memories.length === 0 ? (
             <div className="py-12 text-center text-zinc-400 space-y-2">
               <Brain className="h-8 w-8 mx-auto text-zinc-600" />
               <p className="text-sm font-medium text-zinc-300">No memories saved yet</p>
               <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-                The agent automatically learns your preferences during chats, or you can add them manually above.
+                The agent may save clear preferences from chats. You can review, remove, or add memories here.
               </p>
             </div>
           ) : (

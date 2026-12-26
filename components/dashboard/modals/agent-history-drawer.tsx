@@ -7,7 +7,6 @@ import {
   FileText,
   X,
   ArrowUpRight,
-  Loader2,
   CheckCircle2,
   Clock,
   Trash2,
@@ -20,6 +19,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface ActionLog {
   _id: string;
@@ -225,9 +225,13 @@ export function AgentHistoryDrawer({
         {/* Content Area */}
         <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin scrollbar-thumb-white/15">
           {isLoading ? (
-            <div className="py-16 flex flex-col items-center justify-center text-zinc-400 space-y-2">
-              <Loader2 className="h-5 w-5 animate-spin text-sky-400" />
-              <p className="text-xs">Loading history...</p>
+            <div aria-label="Loading agent history" aria-busy="true" className="space-y-3 py-2">
+              {[0, 1, 2, 3].map((item) => (
+                <div key={item} className="space-y-2 rounded-xl border border-white/10 bg-zinc-900/50 p-3.5">
+                  <Skeleton className="h-4 w-3/4 bg-white/10" />
+                  <Skeleton className="h-3 w-1/3 bg-white/10" />
+                </div>
+              ))}
             </div>
           ) : tab === "chats" ? (
             /* ── Previous Chats List ── */

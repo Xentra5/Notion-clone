@@ -29,7 +29,7 @@ export const Features = () => {
   // Database View Switcher in Card 2
   const [dbView, setDbView] = useState<"board" | "table" | "timeline">("board");
 
-  // Notion AI Prompt Demo state in Card 3
+  // Preset workspace AI examples in Card 3
   const [activeAiPrompt, setActiveAiPrompt] = useState(0);
 
   const aiPrompts = [
@@ -37,22 +37,22 @@ export const Features = () => {
       action: "Draft release notes from sprint",
       query: "/ai Generate v2.4 changelog from closed sprint tasks",
       result:
-        "### Release Notes (v2.4.0)\n• Database: Implemented O(1) Materialized Path hierarchy for instant subtree moves\n• Performance: Integrated L1 in-memory + L2 Upstash Redis caching with write-through invalidation\n• Security: Verified zero-trust authentication policies across all teamspaces",
-      source: "Linked to 3 closed tasks in Sprint 24",
+        "### Example release notes\n• Summarize completed work from the selected sprint\n• Review the linked tasks before sharing",
+      source: "Illustrative example · sample sprint tasks",
     },
     {
       action: "Summarize architecture RFC",
       query: "/ai Summarize ADR-04: Dual-Tier Caching Strategy",
       result:
-        "**Key Decisions:**\n1. In-process LRU cache serves hot documents in <0.1ms with zero network hops.\n2. Upstash Redis coordinates distributed invalidation events across lambda workers.\n3. MongoDB disk is queried only on fresh cold misses.",
-      source: "specs/adr-04-caching.md (Line 42-88)",
+        "**Example summary**\nThis response shows how AI can condense an architecture page into key points. Answers depend on the content available in your workspace.",
+      source: "Illustrative example · sample architecture page",
     },
     {
       action: "Find incident runbook",
       query: "/ai Where is the database failover procedure?",
       result:
-        "The automated failover runbook is documented in **Infrastructure / MongoDB Atlas Guide**. If primary cluster heartbeat fails (/api/health/db), traffic automatically reroutes to MONGODB_BACKUP_URI in <350ms.",
-      source: "wiki/ops/failover-runbook.md",
+        "Example response: a matching runbook page can be surfaced from workspace content, with a link to open the source.",
+      source: "Illustrative example · sample runbook",
     },
   ];
 
@@ -62,7 +62,7 @@ export const Features = () => {
   const teamWorkspaces = {
     eng: {
       title: "Engineering: Architecture specs, sprint boards, and incident runbooks.",
-      subtitle: "Keep your system architecture, technical RFCs, and sprint tasks tightly coupled in one searchable hierarchy.",
+      subtitle: "Keep architecture notes, technical RFCs, and sprint tasks together in your workspace.",
       preview: (
         <div className="rounded-xl border border-neutral-200 bg-white p-5 text-left text-xs shadow-2xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -92,7 +92,7 @@ export const Features = () => {
               <div className="text-neutral-500">{"// lib/models/page.ts"}</div>
               <div><span className="text-purple-400">interface</span> <span className="text-yellow-300">PageNode</span> &#123;</div>
               <div className="pl-4">id: <span className="text-emerald-400">string</span>;</div>
-              <div className="pl-4">ancestors: <span className="text-emerald-400">string[]</span>; <span className="text-neutral-500">{"// O(1) path"}</span></div>
+              <div className="pl-4">ancestors: <span className="text-emerald-400">string[]</span>;</div>
               <div className="pl-4">version: <span className="text-blue-400">number</span>;</div>
               <div>&#125;</div>
             </div>
@@ -102,7 +102,7 @@ export const Features = () => {
     },
     product: {
       title: "Product: PRDs, user stories, and customer interview notes.",
-      subtitle: "Connect customer feedback directly to roadmap items, user stories, and quarterly delivery goals.",
+      subtitle: "Organize customer feedback, user stories, and product planning notes in one workspace.",
       preview: (
         <div className="rounded-xl border border-neutral-200 bg-white p-5 text-left text-xs shadow-2xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -134,7 +134,7 @@ export const Features = () => {
     },
     design: {
       title: "Design: Living component systems, tokens, and UX guidelines.",
-      subtitle: "Maintain design tokens, typography scales, and Figma component libraries with live previews.",
+      subtitle: "Keep design tokens, typography notes, and component guidance together.",
       preview: (
         <div className="rounded-xl border border-neutral-200 bg-white p-5 text-left text-xs shadow-2xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -174,7 +174,7 @@ export const Features = () => {
     },
     wiki: {
       title: "Company Wiki: Central onboarding, policies, and team directories.",
-      subtitle: "Ensure every new hire finds verified answers on day one without asking in Slack channels.",
+      subtitle: "Collect onboarding guides, policies, and team references in one searchable place.",
       preview: (
         <div className="rounded-xl border border-neutral-200 bg-white p-5 text-left text-xs shadow-2xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
@@ -214,7 +214,7 @@ export const Features = () => {
           A workspace that adapts to how you think.
         </h2>
         <p className="mt-3 text-base text-neutral-600 sm:text-lg leading-relaxed font-normal">
-          Docs, roadmaps, and wikis connected in one flexible canvas &mdash; with AI that actually understands your team&apos;s context.
+          Write and organize workspace docs, manage tasks in three views, and ask AI about your saved content.
         </p>
       </div>
 
@@ -225,13 +225,13 @@ export const Features = () => {
           <div>
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">01 &bull; Technical Docs</span>
-              <span className="text-[11px] font-semibold text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded">Markdown Native</span>
+              <span className="text-[11px] font-semibold text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded">Markdown support</span>
             </div>
             <h3 className="mt-3 text-xl font-[850] tracking-tight text-[#050505]">
-              Docs that stay structured as you scale.
+              Keep technical docs organized.
             </h3>
             <p className="mt-1.5 text-xs text-neutral-600 leading-relaxed">
-              No formatting friction. Write engineering RFCs, system specs, and meeting notes with code blocks, callouts, and collapsible sections.
+              Write notes with code blocks, callouts, and collapsible sections. Import and export Markdown files.
             </p>
 
             {/* Authentic Notion Document Mockup */}
@@ -246,7 +246,7 @@ export const Features = () => {
                 <span className="text-blue-600 font-bold">ℹ️</span>
                 <div>
                   <span className="font-bold text-blue-950">Architecture Note: </span>
-                  Warm pages resolve in &lt;0.1ms from process RAM; invalidations broadcast through Redis.
+                  Organize technical notes with structured blocks, including code, callouts, and toggles.
                 </div>
               </div>
 
@@ -261,18 +261,18 @@ export const Features = () => {
                   ) : (
                     <ChevronRight className="h-3.5 w-3.5 text-neutral-500" />
                   )}
-                  <span>Database Query Benchmark (Click to toggle)</span>
+                  <span>Example: document sections (click to toggle)</span>
                 </button>
 
                 {toggleOpen && (
                   <div className="mt-2.5 pl-5 border-l-2 border-neutral-200 space-y-1.5 text-[11px] text-neutral-600">
                     <div className="flex justify-between">
-                      <span>Traditional Recursive Tree:</span>
-                      <span className="font-mono text-neutral-800">~142ms (N queries)</span>
+                      <span>Architecture overview</span>
+                      <span className="font-mono text-neutral-800">Context and goals</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="font-semibold text-emerald-800">Our Materialized Path:</span>
-                      <span className="font-mono font-bold text-emerald-700">1.4ms (1 query)</span>
+                      <span className="font-semibold text-emerald-800">Implementation notes:</span>
+                      <span className="font-mono font-bold text-emerald-700">Decisions and follow-ups</span>
                     </div>
                   </div>
                 )}
@@ -296,10 +296,10 @@ export const Features = () => {
               <span className="text-[11px] font-semibold text-neutral-500 bg-neutral-100 px-2 py-0.5 rounded">3 Views</span>
             </div>
             <h3 className="mt-3 text-xl font-[850] tracking-tight text-[#050505]">
-              One database. Any view you want.
+              One task database, three useful views.
             </h3>
             <p className="mt-1.5 text-xs text-neutral-600 leading-relaxed">
-              Toggle instantly between a Kanban sprint board, a detailed technical table, or a timeline roadmap with the same underlying data.
+              Switch between board, table, and timeline views of the same task cards.
             </p>
 
             {/* View switcher tabs */}
@@ -356,7 +356,7 @@ export const Features = () => {
                     </div>
                     <div className="p-2.5 rounded-lg bg-white border border-neutral-200 shadow-2xs space-y-1.5">
                       <span className="text-[9px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded">Shipped</span>
-                      <p className="font-bold text-neutral-900 text-[11px]">O(1) Ancestors Materialized Path</p>
+                      <p className="font-bold text-neutral-900 text-[11px]">Update workspace documentation</p>
                       <div className="text-[10px] text-neutral-500">@alex</div>
                     </div>
                   </div>
@@ -376,7 +376,7 @@ export const Features = () => {
                     <span className="text-neutral-500">@sarah</span>
                   </div>
                   <div className="grid grid-cols-3 py-1 text-neutral-800">
-                    <span className="font-semibold">O(1) Materialized Path</span>
+                    <span className="font-semibold">Update workspace documentation</span>
                     <span className="text-emerald-700 font-bold">Shipped</span>
                     <span className="text-neutral-500">@alex</span>
                   </div>
@@ -394,7 +394,7 @@ export const Features = () => {
                     KMS Key Rotation &bull; Active
                   </div>
                   <div className="h-5 rounded bg-emerald-100 text-emerald-800 px-2 flex items-center font-bold text-[10px]">
-                    Materialized Path &bull; Done
+                    Documentation &bull; Done
                   </div>
                 </div>
               )}
@@ -409,21 +409,21 @@ export const Features = () => {
           </Link>
         </div>
 
-        {/* Pillar 3: Grounded Notion AI (Full width card) */}
+        {/* Pillar 3: Workspace AI (Full width card) */}
         <div className="group md:col-span-2 rounded-2xl border border-neutral-200/90 bg-white p-6 sm:p-8 shadow-xs hover:shadow-md hover:border-neutral-300 transition-all duration-300">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-neutral-100">
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-neutral-400">03 &bull; Built-in AI</span>
                 <span className="text-[11px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded border border-purple-200">
-                  Grounded Vector Retrieval
+                  Workspace search and citations
                 </span>
               </div>
               <h3 className="mt-2 text-2xl font-[850] tracking-tight text-[#050505]">
-                Answers grounded in your team&apos;s actual documents.
+                Find answers in your workspace pages.
               </h3>
               <p className="mt-1 text-xs text-neutral-600 leading-relaxed max-w-xl">
-                Notion AI doesn&apos;t guess. It searches your workspace&apos;s vector embeddings to synthesize answers with exact document citations.
+                Ask about saved workspace pages. When relevant content is found, AI can include links to the source pages.
               </p>
             </div>
 
@@ -445,8 +445,9 @@ export const Features = () => {
             </div>
           </div>
 
-          {/* AI Interaction Workbench */}
+          {/* Preset examples, not live workspace queries */}
           <div className="mt-5 rounded-xl border border-purple-200/80 bg-purple-50/30 p-5 space-y-3 shadow-2xs">
+            <p className="text-[11px] font-medium text-neutral-500">Illustrative examples · these previews are preset and don&apos;t query your workspace</p>
             <div className="flex items-center gap-2 text-xs font-bold text-purple-950 font-mono bg-white p-2.5 rounded-lg border border-purple-200/70">
               <span className="text-[#9d34da] font-bold">✨</span>
               <span>{aiPrompts[activeAiPrompt].query}</span>
@@ -458,7 +459,7 @@ export const Features = () => {
 
             <div className="flex items-center justify-between text-[11px] text-neutral-500 pt-1">
               <span className="flex items-center gap-1.5 text-emerald-700 font-semibold">
-                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Grounded in workspace knowledge
+                <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" /> Example response with sample source
               </span>
               <span className="text-neutral-500 font-medium font-mono text-[10px]">
                 Source: {aiPrompts[activeAiPrompt].source}
@@ -468,17 +469,17 @@ export const Features = () => {
         </div>
       </div>
 
-      {/* WORKSPACES BY TEAM: REAL WORKSPACES, REAL TEAMS */}
+      {/* Example workspace patterns by team */}
       <div className="mt-20">
         <div className="text-center max-w-xl mx-auto mb-6">
           <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-neutral-500 bg-neutral-100 px-3 py-1 rounded-full inline-block mb-3">
-            EVERY TEAM IN ONE GRAPH
+            EXAMPLE WORKSPACE USES
           </span>
           <h3 className="text-2xl sm:text-3xl font-[850] tracking-tight text-[#050505]">
             Built for how modern teams work.
           </h3>
           <p className="mt-1.5 text-sm text-neutral-600 font-normal">
-            Switch between teams to see how engineering, product, design, and operations collaborate in Notion.
+            Explore sample ways engineering, product, design, and operations teams can organize their work.
           </p>
         </div>
 

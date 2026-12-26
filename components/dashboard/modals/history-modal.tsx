@@ -6,6 +6,7 @@ import { History, X, RotateCcw, Clock, GitCompare } from "lucide-react";
 import { toast } from "sonner";
 import { VersionDiffModal } from "./version-diff-modal";
 import { invalidatePagesCache, type PageBlock } from "@/lib/actions/pages";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface RevisionItem {
   _id: string;
@@ -162,8 +163,13 @@ export function HistoryModal({ isOpen, onClose, pageId, currentTitle = "Current 
 
         <div className="overflow-y-auto space-y-2.5 pr-1 flex-1 min-h-[200px]">
           {loading ? (
-            <div className="py-8 text-center text-xs text-muted-foreground animate-pulse">
-              Loading revision timeline...
+            <div aria-label="Loading revision history" aria-busy="true" className="space-y-2.5 py-2">
+              {[0, 1, 2].map((item) => (
+                <div key={item} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+              ))}
             </div>
           ) : revisions.length === 0 ? (
             <div className="py-8 text-center text-xs text-muted-foreground">

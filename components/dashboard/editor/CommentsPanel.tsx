@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { MessageSquare, X, Send, User } from "lucide-react";
 import { toast } from "sonner";
+import { Skeleton } from "@/components/ui/skeleton";
 
 interface CommentItem {
   _id: string;
@@ -86,8 +87,14 @@ export function CommentsPanel({ isOpen, onClose, pageId }: CommentsPanelProps) {
 
       <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
         {loading ? (
-          <div className="text-center py-6 text-xs text-muted-foreground animate-pulse">
-            Loading comments...
+          <div aria-label="Loading comments" aria-busy="true" className="space-y-3 py-2">
+            {[0, 1, 2].map((item) => (
+              <div key={item} className="space-y-2 rounded-xl border border-border bg-background p-3">
+                <Skeleton className="h-3.5 w-32" />
+                <Skeleton className="h-3 w-full" />
+                <Skeleton className="h-3 w-3/4" />
+              </div>
+            ))}
           </div>
         ) : comments.length === 0 ? (
           <div className="text-center py-8 text-xs text-muted-foreground">
