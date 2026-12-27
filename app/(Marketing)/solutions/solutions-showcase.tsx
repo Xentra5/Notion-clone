@@ -35,80 +35,80 @@ const disciplines: DisciplineData[] = [
     id: "eng",
     label: "Engineering",
     tag: "ENG-WORKSPACE",
-    headline: "From RFC to production deployment in one view",
+    headline: "From technical spec to Kanban board in one page",
     subheadline:
-      "Connect architectural decision records (ADRs), sprint backlog tickets, and pull requests without leaving your doc model.",
+      "Write architecture decision records (ADRs) with runnable code blocks, Mermaid diagrams, KaTeX math, page revisions, and Kanban tracking.",
     badgeBg: "bg-emerald-50",
     badgeText: "text-emerald-700",
     badgeBorder: "border-emerald-200",
     stats: [
-      { label: "Sprint velocity increase", value: "+34%" },
-      { label: "PR context switching", value: "-62%" },
-      { label: "ADR adoption rate", value: "100%" },
+      { label: "Block types", value: "20+" },
+      { label: "Tree lookup", value: "O(1)" },
+      { label: "Code runner", value: "In-browser" },
     ],
   },
   {
     id: "product",
     label: "Product Management",
     tag: "PRD-WORKSPACE",
-    headline: "Customer feedback connected directly to roadmaps",
+    headline: "Specs, tasks, and roadmaps organized together",
     subheadline:
-      "Triage user interviews, synthesize recurring pain points with AI, and map them to weighted quarterly roadmaps.",
+      "Draft PRDs with inline AI and Ghostwriter, organize priorities in My Tasks and Library views, and track milestones in the Calendar.",
     badgeBg: "bg-blue-50",
     badgeText: "text-blue-700",
     badgeBorder: "border-blue-200",
     stats: [
-      { label: "Feedback-to-spec time", value: "2 days" },
-      { label: "Spec review turnaround", value: "3.5x faster" },
-      { label: "Roadmap visibility", value: "Company-wide" },
+      { label: "Workspace views", value: "6 apps" },
+      { label: "AI drafting", value: "Inline" },
+      { label: "Doc revisions", value: "Built-in" },
     ],
   },
   {
     id: "design",
     label: "Design & Brand",
     tag: "DESIGN-SYSTEM",
-    headline: "Living design system & token repository",
+    headline: "Typography presets, embeds, and freehand whiteboard",
     subheadline:
-      "Embed live Figma frames, document color and typography token scales, and maintain unified component guidelines.",
+      "Switch pages between 4 fonts, embed live Figma, CodePen, and Loom links via Smart Embed, sketch on the Whiteboard, and pick from 33 tech logos.",
     badgeBg: "bg-purple-50",
     badgeText: "text-purple-700",
     badgeBorder: "border-purple-200",
     stats: [
-      { label: "Design-eng handoff friction", value: "-48%" },
-      { label: "Token consistency", value: "99.8%" },
-      { label: "Asset retrieval time", value: "<15s" },
+      { label: "Page font presets", value: "4 fonts" },
+      { label: "Tech logos", value: "33 SVGs" },
+      { label: "Custom icons", value: "37 Lucide" },
     ],
   },
   {
     id: "ops",
     label: "Operations & AI",
     tag: "OPS-AI-WORKSPACE",
-    headline: "Autonomous runbooks & cross-team intelligence",
+    headline: "Tool-calling AI Agent & live meeting summaries",
     subheadline:
-      "Run AI agents that summarize cross-functional blockers, draft incident post-mortems, and trigger status updates.",
+      "Run the LangChain + Gemini Agent to search workspace notes via ChromaDB, look up live web info, manage calendar events, and save structured pages.",
     badgeBg: "bg-amber-50",
     badgeText: "text-amber-800",
     badgeBorder: "border-amber-200",
     stats: [
-      { label: "Status report prep time", value: "0 hrs" },
-      { label: "MTTR incident doc", value: "8 mins" },
-      { label: "Automated triage", value: "24/7" },
+      { label: "Agent tools", value: "10 tools" },
+      { label: "RAG store", value: "ChromaDB" },
+      { label: "Meeting notes", value: "Live AI" },
     ],
   },
   {
     id: "hr",
     label: "People & HR",
     tag: "PEOPLE-OPS",
-    headline: "Living onboarding wikis new hires actually read",
+    headline: "Onboarding guides and shared docs teams can maintain",
     subheadline:
-      "Interactive 30-60-90 checklists, company policies, and department org charts that stay updated automatically.",
+      "Build interactive checklist pages, organize SOPs and guides in the Library, share via invite links, and collaborate with live presence cursors.",
     badgeBg: "bg-rose-50",
     badgeText: "text-rose-700",
     badgeBorder: "border-rose-200",
     stats: [
-      { label: "Ramp time to first PR", value: "4.2 days" },
-      { label: "Policy search queries", value: "<10s" },
-      { label: "Onboarding completion", value: "99%" },
+      { label: "Access levels", value: "3 tiers" },
+      { label: "Collaboration", value: "Live SSE" },
+      { label: "Templates", value: "Built-in" },
     ],
   },
 ];
@@ -130,7 +130,7 @@ export function SolutionsShowcase() {
               <button
                 key={d.id}
                 onClick={() => setActiveTab(d.id)}
-                className={`flex items-center gap-2 px-3.5 py-2 text-[13px] font-medium rounded-[6px] transition-all duration-160 whitespace-nowrap cursor-pointer ${
+                className={`notion-press flex items-center gap-2 px-3.5 py-2 text-[13px] font-medium rounded-[6px] transition-all duration-200 whitespace-nowrap cursor-pointer ${
                   isActive
                     ? "bg-white text-neutral-900 shadow-xs font-semibold"
                     : "text-neutral-600 hover:text-neutral-900 hover:bg-neutral-200/50"
@@ -151,7 +151,10 @@ export function SolutionsShowcase() {
       {/* Main Showcase Panel */}
       <div className="mt-8 rounded-[14px] border border-neutral-200 bg-white shadow-xs overflow-hidden">
         {/* Discipline Header Bar */}
-        <div className="border-b border-neutral-200 bg-[#fbfbfa] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div
+          key={`header-${activeTab}`}
+          className="notion-fade-up border-b border-neutral-200 bg-[#fbfbfa] px-6 py-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
+        >
           <div>
             <div className="flex items-center gap-2.5">
               <span
@@ -187,7 +190,7 @@ export function SolutionsShowcase() {
         </div>
 
         {/* Dynamic Interactive Workspace Simulation */}
-        <div className="p-4 sm:p-6 bg-white">
+        <div key={`panel-${activeTab}`} className="notion-fade-up p-4 sm:p-6 bg-white">
           {/* 1. ENGINEERING WORKSPACE */}
           {activeTab === "eng" && (
             <div className="space-y-4">
@@ -196,7 +199,7 @@ export function SolutionsShowcase() {
                 <div className="flex items-center gap-2 text-xs font-medium">
                   <button
                     onClick={() => setEngSubView("board")}
-                    className={`px-3 py-1.5 rounded-[6px] transition cursor-pointer ${
+                    className={`notion-press px-3 py-1.5 rounded-[6px] transition cursor-pointer ${
                       engSubView === "board"
                         ? "bg-neutral-900 text-white font-semibold"
                         : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
@@ -206,7 +209,7 @@ export function SolutionsShowcase() {
                   </button>
                   <button
                     onClick={() => setEngSubView("adr")}
-                    className={`px-3 py-1.5 rounded-[6px] transition cursor-pointer ${
+                    className={`notion-press px-3 py-1.5 rounded-[6px] transition cursor-pointer ${
                       engSubView === "adr"
                         ? "bg-neutral-900 text-white font-semibold"
                         : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
@@ -216,14 +219,14 @@ export function SolutionsShowcase() {
                   </button>
                 </div>
                 <div className="hidden sm:flex items-center gap-2 text-[12px] font-mono text-neutral-500">
-                  <span className="inline-block h-2 w-2 rounded-full bg-emerald-500" />
-                  branch: release/v2.4
+                  <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                  model: lib/models/page.ts
                 </div>
               </div>
 
               {engSubView === "board" ? (
                 /* Board View */
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                <div key="eng-board" className="notion-fade-up grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
                   {/* Column 1: In Progress */}
                   <div className="rounded-[8px] bg-[#fbfbfa] p-3 border border-neutral-200">
                     <div className="flex items-center justify-between pb-2 mb-2 border-b border-neutral-200 text-xs font-semibold text-neutral-800">
@@ -233,7 +236,7 @@ export function SolutionsShowcase() {
                       </div>
                     </div>
                     <div className="space-y-2.5">
-                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs">
+                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                         <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500">
                           <span>ENG-412</span>
                           <span className="text-amber-700 font-medium">P1 High</span>
@@ -243,25 +246,25 @@ export function SolutionsShowcase() {
                         </h4>
                         <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-500">
                           <span className="flex items-center gap-1 font-mono">
-                            <GitPullRequest className="h-3 w-3 text-neutral-400" /> PR #223
+                            <GitPullRequest className="h-3 w-3 text-neutral-400" /> lib/ratelimit.ts
                           </span>
-                          <span className="font-mono text-neutral-600">@chen</span>
+                          <span className="font-mono text-neutral-600">API</span>
                         </div>
                       </div>
 
-                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs">
+                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                         <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500">
                           <span>ENG-415</span>
                           <span className="text-neutral-500">P2 Med</span>
                         </div>
                         <h4 className="mt-1 text-[13px] font-medium text-neutral-900 leading-snug">
-                          Optimize cold-start subtree hydration in Redis LRU
+                          L1 in-memory LRU cache with optional L2 Upstash Redis
                         </h4>
                         <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-500">
                           <span className="flex items-center gap-1 font-mono">
-                            <GitPullRequest className="h-3 w-3 text-neutral-400" /> PR #225
+                            <GitPullRequest className="h-3 w-3 text-neutral-400" /> lib/cache.ts
                           </span>
-                          <span className="font-mono text-neutral-600">@kavita</span>
+                          <span className="font-mono text-neutral-600">Cache</span>
                         </div>
                       </div>
                     </div>
@@ -276,7 +279,7 @@ export function SolutionsShowcase() {
                       </div>
                     </div>
                     <div className="space-y-2.5">
-                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs">
+                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                         <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500">
                           <span>ENG-409</span>
                           <span className="text-emerald-700 font-medium">Ready</span>
@@ -289,9 +292,9 @@ export function SolutionsShowcase() {
                         </div>
                         <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-500">
                           <span className="flex items-center gap-1 font-mono text-blue-600">
-                            <GitPullRequest className="h-3 w-3" /> PR #219 (2 approvals)
+                            <GitPullRequest className="h-3 w-3" /> lib/models/page.ts
                           </span>
-                          <span className="font-mono">@alex</span>
+                          <span className="font-mono">MongoDB</span>
                         </div>
                       </div>
                     </div>
@@ -306,7 +309,7 @@ export function SolutionsShowcase() {
                       </div>
                     </div>
                     <div className="space-y-2.5">
-                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs">
+                      <div className="p-3 bg-white rounded-[6px] border border-neutral-200 shadow-2xs transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                         <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500">
                           <span>ENG-398</span>
                           <span className="text-emerald-700 flex items-center gap-1 font-medium">
@@ -314,11 +317,11 @@ export function SolutionsShowcase() {
                           </span>
                         </div>
                         <h4 className="mt-1 text-[13px] font-medium text-neutral-900 leading-snug">
-                          Multi-tenant organization boundary enforcement
+                          Server-verified Private / Workspace / Public access checks
                         </h4>
                         <div className="mt-3 flex items-center justify-between text-[11px] text-neutral-500">
-                          <span className="font-mono">commit #8f32a0c</span>
-                          <span className="font-mono">@sarah</span>
+                          <span className="font-mono">lib/page-access.ts</span>
+                          <span className="font-mono">Auth</span>
                         </div>
                       </div>
                     </div>
@@ -326,7 +329,7 @@ export function SolutionsShowcase() {
                 </div>
               ) : (
                 /* ADR Spec View */
-                <div className="rounded-[8px] bg-[#fbfbfa] p-5 border border-neutral-200 font-sans">
+                <div key="eng-adr" className="notion-fade-up rounded-[8px] bg-[#fbfbfa] p-5 border border-neutral-200 font-sans">
                   <div className="flex items-center justify-between pb-3 border-b border-neutral-200">
                     <div>
                       <span className="text-[11px] font-mono uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-[4px] font-semibold">
@@ -337,21 +340,21 @@ export function SolutionsShowcase() {
                       </h3>
                     </div>
                     <div className="text-right text-xs font-mono text-neutral-500">
-                      <div>Author: @alex (Principal Architect)</div>
-                      <div>Date: 2026-11-12</div>
+                      <div>Source: lib/models/page.ts</div>
+                      <div>Schema: PageSchema</div>
                     </div>
                   </div>
                   <div className="mt-4 space-y-3 text-sm text-neutral-700">
                     <p>
-                      <strong>Context:</strong> Notion&apos;s nested block trees previously required recursive graph queries for permission checks. At scale, moving deep page subtrees caused database lock contention.
+                      <strong>Context:</strong> Deeply nested page hierarchies normally require recursive parent walks to query subtrees. Storing the ancestor chain directly on each <code className="font-mono text-xs bg-neutral-200 px-1 py-0.5 rounded">Page</code> document keeps reads simple and indexed.
                     </p>
                     <div className="p-3 bg-white rounded-[6px] border border-neutral-200 font-mono text-xs text-neutral-800">
-                      path: &quot;/workspace-90/teamspace-eng/adr-14&quot;
+                      ancestors: [&quot;rootPageId&quot;, &quot;parentPageId&quot;]
                       <br />
-                      depth: 3 | access_level: &quot;write&quot; | cache_ttl: 3600
+                      index: {"{"} ancestors: 1, userId: 1 {"}"} | permission: &quot;Private&quot; | &quot;Workspace&quot; | &quot;Public&quot;
                     </div>
                     <p>
-                      <strong>Decision:</strong> Store materialized path prefixes alongside parent pointers. Moves are executed with atomic string prefix replaces in MongoDB (<code className="font-mono text-xs bg-neutral-200 px-1 py-0.5 rounded">$regex: ^parentPath</code>), serving read requests in <span className="font-mono text-emerald-700 font-semibold">&lt;1.2ms</span>.
+                      <strong>Decision:</strong> Resolve ancestors in a single read with <code className="font-mono text-xs bg-neutral-200 px-1 py-0.5 rounded">resolveAncestors(parentPageId)</code> and query subtrees via <code className="font-mono text-xs bg-neutral-200 px-1 py-0.5 rounded">Page.find(&#123; ancestors: pageId &#125;)</code>, backed by an L1 LRU cache with optional L2 Upstash Redis REST sync.
                     </p>
                   </div>
                 </div>
@@ -364,69 +367,69 @@ export function SolutionsShowcase() {
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-neutral-200">
                 <span className="text-xs font-mono font-semibold uppercase text-neutral-500">
-                  Feature Backlog & Customer Synthesis Matrix
+                  Workspace Features &amp; Planning Views
                 </span>
-                <span className="text-xs font-mono text-neutral-500">3 features in review</span>
+                <span className="text-xs font-mono text-neutral-500">3 built-in modules</span>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="border-b border-neutral-200 text-neutral-500 font-mono">
-                      <th className="py-2.5 px-3">Feature Spec</th>
-                      <th className="py-2.5 px-3">Primary Signal</th>
-                      <th className="py-2.5 px-3">Impact</th>
-                      <th className="py-2.5 px-3">Effort</th>
-                      <th className="py-2.5 px-3">Target Sprint</th>
+                      <th className="py-2.5 px-3">Feature</th>
+                      <th className="py-2.5 px-3">Used For</th>
+                      <th className="py-2.5 px-3">Route / Module</th>
+                      <th className="py-2.5 px-3">Persistence</th>
+                      <th className="py-2.5 px-3">AI Support</th>
                       <th className="py-2.5 px-3">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-200">
                     <tr className="hover:bg-neutral-50">
                       <td className="py-3 px-3 font-semibold text-neutral-900">
-                        Granular teamspace guest permissions
+                        Page Sharing &amp; Invite Links
                       </td>
                       <td className="py-3 px-3 text-neutral-600">
-                        Enterprise ARR ($140k) security blocker
+                        Private / Workspace / Public access &amp; collaborator invites
                       </td>
-                      <td className="py-3 px-3 font-mono text-emerald-700 font-semibold">High</td>
-                      <td className="py-3 px-3 font-mono text-neutral-500">Med (3 pts)</td>
-                      <td className="py-3 px-3 font-mono text-neutral-600">Sprint 43</td>
+                      <td className="py-3 px-3 font-mono text-emerald-700 font-semibold">/invite/accept</td>
+                      <td className="py-3 px-3 font-mono text-neutral-500">MongoDB</td>
+                      <td className="py-3 px-3 font-mono text-neutral-600">Access-checked</td>
                       <td className="py-3 px-3">
                         <span className="px-2 py-0.5 rounded-[4px] bg-blue-100 text-blue-800 font-mono text-[11px]">
-                          Spec Signed Off
+                          Available
                         </span>
                       </td>
                     </tr>
                     <tr className="hover:bg-neutral-50">
                       <td className="py-3 px-3 font-semibold text-neutral-900">
-                        Automated changelog generator from closed PRs
+                        Inline Formatting &amp; Ask AI Menu
                       </td>
                       <td className="py-3 px-3 text-neutral-600">
-                        DevRel team + 400 community upvotes
+                        Bold, italic, links, colors, and AI rewrite on selected text
                       </td>
-                      <td className="py-3 px-3 font-mono text-blue-700 font-semibold">High</td>
-                      <td className="py-3 px-3 font-mono text-neutral-500">Low (1 pt)</td>
-                      <td className="py-3 px-3 font-mono text-neutral-600">Sprint 42</td>
+                      <td className="py-3 px-3 font-mono text-blue-700 font-semibold">Editor</td>
+                      <td className="py-3 px-3 font-mono text-neutral-500">Sanitized HTML</td>
+                      <td className="py-3 px-3 font-mono text-neutral-600">Gemini</td>
                       <td className="py-3 px-3">
                         <span className="px-2 py-0.5 rounded-[4px] bg-amber-100 text-amber-800 font-mono text-[11px]">
-                          In Dev
+                          Available
                         </span>
                       </td>
                     </tr>
                     <tr className="hover:bg-neutral-50">
                       <td className="py-3 px-3 font-semibold text-neutral-900">
-                        Bi-directional GitHub Issue sync engine
+                        Library, Tasks &amp; Templates
                       </td>
                       <td className="py-3 px-3 text-neutral-600">
-                        24 Enterprise clients request linear parity
+                        SOPs, guides, task due dates/priority, and starter templates
                       </td>
-                      <td className="py-3 px-3 font-mono text-rose-700 font-semibold">Critical</td>
-                      <td className="py-3 px-3 font-mono text-neutral-500">High (8 pts)</td>
-                      <td className="py-3 px-3 font-mono text-neutral-600">Sprint 44</td>
+                      <td className="py-3 px-3 font-mono text-rose-700 font-semibold">/dashboard/tasks</td>
+                      <td className="py-3 px-3 font-mono text-neutral-500">workspaceMeta</td>
+                      <td className="py-3 px-3 font-mono text-neutral-600">RAG Indexed</td>
                       <td className="py-3 px-3">
                         <span className="px-2 py-0.5 rounded-[4px] bg-neutral-100 text-neutral-800 font-mono text-[11px]">
-                          RFC Draft
+                          Available
                         </span>
                       </td>
                     </tr>
@@ -441,63 +444,63 @@ export function SolutionsShowcase() {
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-neutral-200">
                 <span className="text-xs font-mono font-semibold uppercase text-neutral-500">
-                  Design System Token Engine v3.2 (Figma Linked)
+                  Actual Theme Fonts &amp; CSS Tokens (globals.css)
                 </span>
                 <span className="text-xs font-mono text-emerald-700 flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Tokens In Sync
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Tailwind v4 + Google Fonts
                 </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa]">
+                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                   <div className="h-8 rounded-[4px] bg-[#0078DF] mb-2" />
                   <div className="font-mono text-xs font-semibold text-neutral-900">
-                    --brand-primary
+                    --font-sans
                   </div>
-                  <div className="font-mono text-[11px] text-neutral-500">#0078DF (Notion Blue)</div>
+                  <div className="font-mono text-[11px] text-neutral-500">Plus Jakarta Sans</div>
                 </div>
 
-                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa]">
+                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                   <div className="h-8 rounded-[4px] bg-[#111827] mb-2" />
                   <div className="font-mono text-xs font-semibold text-neutral-900">
-                    --text-primary
+                    --font-serif
                   </div>
-                  <div className="font-mono text-[11px] text-neutral-500">#111827 (Gray 900)</div>
+                  <div className="font-mono text-[11px] text-neutral-500">Newsreader</div>
                 </div>
 
-                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa]">
+                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                   <div className="h-8 rounded-[4px] bg-[#E5E7EB] mb-2" />
                   <div className="font-mono text-xs font-semibold text-neutral-900">
-                    --border-hairline
+                    --font-readable
                   </div>
-                  <div className="font-mono text-[11px] text-neutral-500">#E5E7EB (Neutral 200)</div>
+                  <div className="font-mono text-[11px] text-neutral-500">Lexend</div>
                 </div>
 
-                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa]">
+                <div className="p-3 rounded-[6px] border border-neutral-200 bg-[#fbfbfa] transition-all duration-200 hover:-translate-y-0.5 hover:border-neutral-300 hover:shadow-xs">
                   <div className="h-8 rounded-[4px] bg-[#15803D] mb-2" />
                   <div className="font-mono text-xs font-semibold text-neutral-900">
-                    --status-success
+                    --font-hand
                   </div>
-                  <div className="font-mono text-[11px] text-neutral-500">#15803D (Emerald 700)</div>
+                  <div className="font-mono text-[11px] text-neutral-500">Caveat (Whiteboard)</div>
                 </div>
               </div>
 
               <div className="p-4 rounded-[6px] border border-neutral-200 bg-white">
                 <div className="text-xs font-mono text-neutral-500 mb-2">
-                  Interactive Button Component Anatomy
+                  Design &amp; Embed Capabilities (Built-in)
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
-                  <button className="h-9 px-4 rounded-[6px] bg-[#0078DF] text-white text-xs font-semibold">
-                    Primary Action
+                  <button className="notion-press h-9 px-4 rounded-[6px] bg-[#0078DF] text-white text-xs font-semibold">
+                    Page Font Switcher
                   </button>
-                  <button className="h-9 px-4 rounded-[6px] bg-neutral-100 text-neutral-900 border border-neutral-300 text-xs font-medium">
-                    Secondary Outline
+                  <button className="notion-press h-9 px-4 rounded-[6px] bg-neutral-100 text-neutral-900 border border-neutral-300 text-xs font-medium">
+                    Smart Figma Embed
                   </button>
-                  <button className="h-9 px-4 rounded-[6px] bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium">
-                    Destructive Action
+                  <button className="notion-press h-9 px-4 rounded-[6px] bg-rose-50 text-rose-700 border border-rose-200 text-xs font-medium">
+                    Whiteboard Canvas
                   </button>
                   <span className="text-xs font-mono text-neutral-500 ml-auto">
-                    radius: 6px | transition: 160ms cubic-bezier(0.4, 0, 0.2, 1)
+                    --radius: 0.625rem | Icons: 33 tech logos + 37 Lucide
                   </span>
                 </div>
               </div>
@@ -509,34 +512,34 @@ export function SolutionsShowcase() {
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-neutral-200">
                 <span className="text-xs font-mono font-semibold uppercase text-neutral-500">
-                  Autonomous Agent Logs & Incident Response
+                  AI Agent Tool Trace &amp; Guardrails
                 </span>
                 <span className="text-xs font-mono text-amber-700 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5" /> Agent Active: Bot-04
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse" /> Gemini + LangChain Microservice
                 </span>
               </div>
 
               <div className="rounded-[6px] border border-neutral-200 bg-[#fbfbfa] text-neutral-900 p-4 font-mono text-xs space-y-2">
                 <div className="text-neutral-600">
-                  [14:02:18 UTC] TRIGGER: INC-883 Primary database heartbeat latency &gt; 250ms
+                  [PROMPT] &quot;Search my workspace for launch notes and create a summary page&quot;
                 </div>
                 <div className="text-emerald-700 font-semibold">
-                  [14:02:19 UTC] ACTION: Automated failover to secondary replica set completed in 312ms
+                  [AUTH] Verified X-Rag-Internal-Secret &amp; input guardrails passed
                 </div>
                 <div className="text-blue-700">
-                  [14:02:22 UTC] NOTION AI: Extracted incident timeline and created post-mortem doc in /wiki/ops/incidents
+                  [TOOL] search_workspace → ChromaDB vector similarity search (workspace-scoped)
                 </div>
                 <div className="text-neutral-700 pl-4 border-l-2 border-neutral-300">
-                  &gt; Drafted 3 prevention action items:
+                  &gt; Tool actions executed via authenticated Next.js routes:
                   <br />
-                  &gt; 1. Add connection pooling throttle in proxy.ts (@chen)
+                  &gt; 1. create_page / update_page (MongoDB + async RAG indexing)
                   <br />
-                  &gt; 2. Update health-check alarm threshold from 5s to 2s (@devops)
+                  &gt; 2. create_calendar_event / list_calendar_events
                   <br />
-                  &gt; 3. Notify status page subscribers via webhook
+                  &gt; 3. remember_fact (persistent user memory store)
                 </div>
                 <div className="text-neutral-500 pt-1">
-                  STATUS: All 3 tasks populated into Active Engineering Sprint 42.
+                  OUTPUT: Scanned for secret redaction; failed tool calls surfaced honestly in trace.
                 </div>
               </div>
             </div>
@@ -547,47 +550,47 @@ export function SolutionsShowcase() {
             <div className="space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-neutral-200">
                 <span className="text-xs font-mono font-semibold uppercase text-neutral-500">
-                  Employee Journey & Living Wiki (Onboarding Checklist)
+                  Onboarding Checklist &amp; Workspace Setup
                 </span>
                 <span className="text-xs font-mono text-neutral-600">
-                  Target: Senior Infrastructure Engineer
+                  Template Example: New Hire Guide
                 </span>
               </div>
 
               <div className="p-4 rounded-[6px] border border-neutral-200 bg-[#fbfbfa] space-y-3">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-neutral-900">
-                    First 30 Days Milestones
+                    First Week Workspace Checklist
                   </span>
                   <span className="font-mono text-neutral-500">75% Complete (3 of 4 done)</span>
                 </div>
                 <div className="w-full bg-neutral-200 h-2 rounded-full overflow-hidden">
-                  <div className="bg-emerald-500 h-full w-3/4 rounded-full" />
+                  <div className="bg-emerald-500 h-full w-3/4 rounded-full transition-all duration-700 ease-out" />
                 </div>
 
                 <div className="space-y-2 pt-2">
                   <div className="flex items-center gap-2.5 text-xs text-neutral-700">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span className="line-through text-neutral-400">
-                      Set up 1Password vault, YubiKey hardware 2FA, and GitHub enterprise access
+                      Sign in with Google, GitHub, or email/password and accept team invite link
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5 text-xs text-neutral-700">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span className="line-through text-neutral-400">
-                      Clone monorepo and execute local Docker development cluster verification
+                      Browse shared SOPs and guides inside the Library &amp; Templates views
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5 text-xs text-neutral-700">
                     <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
                     <span className="line-through text-neutral-400">
-                      Ship first starter bugfix to production (PR approved by onboarding buddy)
+                      Capture onboarding syncs using AI Meeting Notes with auto-summaries
                     </span>
                   </div>
                   <div className="flex items-center gap-2.5 text-xs text-neutral-900 font-medium">
                     <Clock className="h-4 w-4 text-amber-600 shrink-0" />
                     <span>
-                      Complete deep-dive review of ADR-14 architecture with Principal Engineer
+                      Review assigned items and due dates inside My Tasks and Calendar
                     </span>
                   </div>
                 </div>
@@ -600,13 +603,13 @@ export function SolutionsShowcase() {
         <div className="px-6 py-3.5 bg-[#fbfbfa] border-t border-neutral-200 flex items-center justify-between text-xs text-neutral-500 font-mono">
           <div className="flex items-center gap-2">
             <Database className="h-3.5 w-3.5" />
-            <span>Relational database linked across 6 teamspaces</span>
+            <span>MongoDB-backed pages with Materialized Path hierarchy</span>
           </div>
           <Link
             href="/dashboard"
             className="flex items-center gap-1 text-[#0078df] hover:underline font-semibold"
           >
-            <span>Launch {current.label} template</span>
+            <span>Open {current.label} workspace</span>
             <ChevronRight className="h-3.5 w-3.5" />
           </Link>
         </div>

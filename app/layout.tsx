@@ -16,42 +16,36 @@ const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-sans",
   display: "swap",
-  weight: ["400", "500", "600", "700", "800"],
 });
 
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-ui",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 const newsreader = Newsreader({
   subsets: ["latin"],
   variable: "--font-serif",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 const lexend = Lexend({
   subsets: ["latin"],
   variable: "--font-readable",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 const caveat = Caveat({
   subsets: ["latin"],
   variable: "--font-hand",
   display: "swap",
-  weight: ["400", "500", "600", "700"],
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
   display: "swap",
-  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
