@@ -8,6 +8,7 @@ import { getPage, getPages, createPage, updatePage, type Page, type PageBlock } 
 import { localStore } from "@/lib/storage/local-store";
 import { workspaceStore } from "@/store/workspace-store";
 import type { ChecklistItem } from "@/hooks/use-pages";
+import { DashboardSkeleton } from "@/components/ui/skeleton";
 
 interface PageRouteProps {
   params: Promise<{ pageId: string }>;
@@ -290,11 +291,7 @@ export default function PageRoute({ params }: PageRouteProps) {
   }
 
   if (!page || loadedPageId !== pageId) {
-    return (
-      <div className="flex-1 flex items-center justify-center">
-        <div className="h-6 w-6 rounded-full border-2 border-primary border-t-transparent animate-spin" />
-      </div>
-    );
+    return <DashboardSkeleton />;
   }
 
   return (

@@ -10,6 +10,7 @@ import { useWorkspaceStore } from "@/store/workspace-store";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { RenameModal } from "@/components/ui/rename-modal";
 import { AnimatedBotLogo } from "@/components/dashboard/animated-bot-logo";
+import { Skeleton } from "@/components/ui/skeleton";
 import { getPages, createPage, updatePage, deletePage, invalidatePagesCache, type Page, type PageBlock } from "@/lib/actions/pages";
 import { localStore } from "@/lib/storage/local-store";
 import { PageIcon } from "./page-icon";
@@ -170,7 +171,7 @@ function PageTreeNode({
             <span
               className="truncate text-[11px] flex-1"
               onDoubleClick={(e) => onBeginRename(e, page)}
-              title="Double-click to rename"
+              title={page.title}
             >
               {page.title}
             </span>
@@ -305,6 +306,8 @@ export function Sidebar({ activePage }: SidebarProps) {
     sharedBy: string; sharedByEmail: string; myRole: string;
   }>>([]);
   const [isLoadingShared, setIsLoadingShared] = useState(false);
+  const [hasLoadedSharedPages, setHasLoadedSharedPages] = useState(false);
+  const [sharedPagesError, setSharedPagesError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null);
   const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
@@ -355,13 +358,18 @@ export function Sidebar({ activePage }: SidebarProps) {
   const loadSharedPages = useCallback(async () => {
     if (status !== "authenticated") return;
     setIsLoadingShared(true);
+    setSharedPagesError(null);
     try {
       const res = await fetch("/api/pages/shared");
-      if (res.ok) {
-        const data = await res.json();
-        setSharedPages(data.pages ?? []);
-      }
-    } catch { /* silent */ } finally {
+      if (!res.ok) throw new Error(`Failed to load shared pages (${res.status})`);
+      const data = await res.json();
+      setSharedPages(data.pages ?? []);
+      setHasLoadedSharedPages(true);
+    } catch (error) {
+      console.error("Failed to load shared pages:", error);
+      setSharedPagesError("Could not load shared pages.");
+      setHasLoadedSharedPages(true);
+    } finally {
       setIsLoadingShared(false);
     }
   }, [status]);
@@ -646,7 +654,7 @@ export function Sidebar({ activePage }: SidebarProps) {
           <div className="space-y-1">
             <button
               onClick={() => toggleSection("starred")}
-              className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+              className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
             >
               <span className="flex items-center gap-1.5">
                 <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
@@ -674,7 +682,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <PageIcon icon={page.icon} className="w-4 h-4 text-sm shrink-0" />
-                        <span className="truncate text-[11px] flex-1">{page.title}</span>
+                        <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
                       </div>
                       <button
                         onClick={async (e) => {
@@ -705,7 +713,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("meetings")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span>Meetings</span>
             {expandedSections.meetings ? (
@@ -736,10 +744,10 @@ export function Sidebar({ activePage }: SidebarProps) {
 
               <button
                 onClick={handleNewMeetingNote}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
               >
                 <Plus className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="text-[11px]">New AI meeting note</span>
+                <span>New AI meeting note</span>
               </button>
 
               {/* List existing meeting note pages */}
@@ -756,7 +764,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Mic className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-                      <span className="truncate text-[11px] flex-1">{page.title}</span>
+                      <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
                     </div>
                     <button
                       onClick={(e) => handleDeletePage(e, page._id)}
@@ -776,7 +784,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("recents")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span>Recents</span>
             {expandedSections.recents ? (
@@ -827,7 +835,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                         <span
                           className="truncate text-[11px] flex-1"
                           onDoubleClick={(e) => beginRename(e, page)}
-                          title="Double-click to rename"
+                          title={page.title}
                         >
                           {page.title}
                         </span>
@@ -855,7 +863,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("agents")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span>AI Assistant</span>
             {expandedSections.agents ? (
@@ -869,10 +877,10 @@ export function Sidebar({ activePage }: SidebarProps) {
             <div className="space-y-0.5">
               <button
                 onClick={() => router.push("/dashboard/agent")}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
               >
                 <Plus className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="text-[11px]">New Agent chat</span>
+                <span>New Agent chat</span>
               </button>
               <button
                 onClick={() => router.push("/dashboard/agent")}
@@ -893,7 +901,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("private")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span>Private</span>
             {expandedSections.private ? (
@@ -932,7 +940,7 @@ export function Sidebar({ activePage }: SidebarProps) {
               <button
                 onClick={handleNewPage}
                 disabled={isCreating}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left disabled:opacity-50"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px] disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5 text-muted-foreground" />
                 <span className="text-[11px]">{isCreating ? "Creating..." : "Add new"}</span>
@@ -945,7 +953,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("shared")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span className="flex items-center gap-1.5">
               <Users className="h-3 w-3" />
@@ -960,8 +968,15 @@ export function Sidebar({ activePage }: SidebarProps) {
 
           {expandedSections.shared && (
             <div className="space-y-0.5">
-              {isLoadingShared && sharedPages.length === 0 && (
-                <div className="px-2 py-1.5 text-[11px] text-muted-foreground animate-pulse">Loading…</div>
+              {sharedPages.length === 0 && (isLoadingShared || !hasLoadedSharedPages) && (
+                <div role="status" aria-label="Loading shared pages" aria-busy="true" className="space-y-1 py-1">
+                  {[0, 1, 2].map((item) => (
+                    <div key={item} className="flex items-center gap-2 px-2 py-1.5">
+                      <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-sm" />
+                      <Skeleton className={`h-3 ${item === 1 ? "w-2/3" : "w-4/5"}`} />
+                    </div>
+                  ))}
+                </div>
               )}
               {sharedPages.map((page) => (
                 <div
@@ -974,7 +989,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <Users className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-                    <span className="truncate text-[11px] flex-1">{page.title}</span>
+                    <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
                   </div>
                   <span
                     title={`Shared by ${page.sharedBy || page.sharedByEmail}`}
@@ -984,15 +999,28 @@ export function Sidebar({ activePage }: SidebarProps) {
                   </span>
                 </div>
               ))}
-              {!isLoadingShared && sharedPages.length === 0 && (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground italic">No shared pages yet</p>
+              {!isLoadingShared && sharedPages.length === 0 && sharedPagesError && (
+                <div className="px-2 py-2 text-[11px] text-muted-foreground">
+                  <p>{sharedPagesError}</p>
+                  <button
+                    onClick={() => void loadSharedPages()}
+                    className="mt-1 font-medium text-sidebar-foreground underline-offset-2 hover:underline"
+                  >
+                    Try again
+                  </button>
+                </div>
+              )}
+              {!isLoadingShared && hasLoadedSharedPages && !sharedPagesError && sharedPages.length === 0 && (
+                <p className="px-2 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                  No pages shared with you yet.
+                </p>
               )}
               <button
                 onClick={() => window.dispatchEvent(new CustomEvent("open-share-modal"))}
-                className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-muted-foreground"
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
               >
                 <Plus className="h-3.5 w-3.5" />
-                <span className="text-[11px]">Invite collaborator</span>
+                <span>Invite collaborator</span>
               </button>
             </div>
           )}
@@ -1003,7 +1031,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("apps")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
           >
             <span>Notion apps</span>
             {expandedSections.apps ? (

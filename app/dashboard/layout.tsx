@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TopBar } from "@/components/dashboard/top-bar";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
-import { DashboardSkeleton } from "@/components/ui/skeleton";
+import { WorkspaceSkeleton } from "@/components/ui/skeleton";
 import { deletePage, getPage } from "@/lib/actions/pages";
 import { UtilityPage } from "@/components/dashboard/utility-page";
 import { FloatingHelpButton } from "@/components/dashboard/floating-help-button";
@@ -142,7 +142,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, [pageId, setActivePage]);
 
   if (status !== "authenticated") {
-    return <DashboardSkeleton />;
+    return <WorkspaceSkeleton />;
   }
 
   async function handleConfirmDelete() {
