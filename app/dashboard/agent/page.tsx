@@ -34,6 +34,8 @@ import {
   Trash2,
   MessagesSquare,
   Square,
+  Settings2,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AnimatedBotLogo, BotCharacterState } from "@/components/dashboard/animated-bot-logo";
@@ -779,6 +781,38 @@ export default function AgentPage() {
   // Personality & Multi-Agent Persona State
   const [selectedPersona, setSelectedPersona] = useState<string>("project_hr");
   const [showPersonaMenu, setShowPersonaMenu] = useState(false);
+  const [showPermissions, setShowPermissions] = useState(false);
+  const [confirmActions, setConfirmActions] = useState(false);
+  const [agentPermissions, setAgentPermissions] = useState({ allowPageChanges: false, allowCalendarChanges: false, allowEventDeletion: false, allowMemoryWrites: false });
+
+  useEffect(() => {
+    fetch("/api/ai/agent/settings").then(async (res) => {
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.settings) setAgentPermissions({
+        allowPageChanges: Boolean(data.settings.allowPageChanges),
+        allowCalendarChanges: Boolean(data.settings.allowCalendarChanges),
+        allowEventDeletion: Boolean(data.settings.allowEventDeletion),
+        allowMemoryWrites: Boolean(data.settings.allowMemoryWrites),
+      });
+    }).catch(() => {});
+  }, []);
+
+  const updateAgentPermission = useCallback(async (key: keyof typeof agentPermissions, value: boolean) => {
+    const next = { ...agentPermissions, [key]: value };
+    setAgentPermissions(next);
+    try {
+      const res = await fetch("/api/ai/agent/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(next),
+      });
+      if (!res.ok) throw new Error("Could not save agent permissions");
+    } catch {
+      setAgentPermissions(agentPermissions);
+      toast.error("Could not save agent permissions");
+    }
+  }, [agentPermissions]);
 
   // Chat Session Persistence State
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
@@ -1059,6 +1093,8 @@ export default function AgentPage() {
             .join("")
         : "";
       const fullMessage = toolPrefixes ? `${toolPrefixes}${trimmed}` : trimmed;
+      const confirmForThisRequest = confirmActions;
+      setConfirmActions(false);
 
       const userMsg: AgentMessage = {
         id: msgId(),
@@ -1104,6 +1140,7 @@ export default function AgentPage() {
             personaId: selectedPersona,
             history: messages.slice(-10).map(({ role, text }) => ({ role, text })),
             mode: activeMode,
+            confirmActions: confirmForThisRequest,
           }),
         });
 
@@ -1198,7 +1235,7 @@ export default function AgentPage() {
         }
       }
     },
-    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage]
+    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage, confirmActions]
   );
 
   const retryFromIndex = useCallback(
@@ -1503,6 +1540,45 @@ export default function AgentPage() {
               <span className="hidden sm:inline">Memory</span>
             </button>
 
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowPermissions((open) => !open)}
+                title="Configure agent permissions"
+                aria-expanded={showPermissions}
+                className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium transition-all duration-150 ${showPermissions ? "bg-white/10 text-white" : "text-zinc-400 hover:text-white hover:bg-white/6"}`}
+              >
+                <Settings2 className="h-3.5 w-3.5 text-zinc-500" />
+                <span className="hidden sm:inline">Permissions</span>
+              </button>
+              {showPermissions && (
+                <>
+                  <button className="fixed inset-0 z-40 cursor-default" aria-label="Close permissions" onClick={() => setShowPermissions(false)} />
+                  <div className="absolute right-0 top-[calc(100%+8px)] z-50 w-72 rounded-xl border border-white/10 bg-[#101015] p-3 shadow-2xl">
+                    <p className="text-xs font-semibold text-white">Agent permissions</p>
+                    <p className="mt-1 mb-3 text-[10px] leading-relaxed text-zinc-500">Allowed changes still need your approval for each request.</p>
+                    {([
+                      ["allowPageChanges", "Create and edit pages"],
+                      ["allowCalendarChanges", "Create and edit events"],
+                      ["allowEventDeletion", "Delete calendar events"],
+                      ["allowMemoryWrites", "Save facts to agent memory"],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="flex items-center justify-between gap-3 border-t border-white/[0.06] py-2.5 text-[11px] text-zinc-300">
+                        <span>{label}</span>
+                        <input
+                          type="checkbox"
+                          checked={agentPermissions[key]}
+                          onChange={(event) => void updateAgentPermission(key, event.target.checked)}
+                          className="h-4 w-4 accent-indigo-400"
+                        />
+                      </label>
+                    ))}
+                    <p className="mt-1 text-[10px] text-zinc-600">Settings apply to your workspace account and default to off.</p>
+                  </div>
+                </>
+              )}
+            </div>
+
             <button
               onClick={() => {
                 setHistoryDrawerTab("actions");
@@ -1794,6 +1870,18 @@ export default function AgentPage() {
               )}
 
               {/* ── Textarea ── */}
+              <label className={`mx-3 mb-1 inline-flex min-h-7 items-center gap-2 rounded-lg px-2 text-[11px] ${Object.values(agentPermissions).some(Boolean) ? "text-zinc-300" : "text-zinc-600"}`}>
+                <input
+                  type="checkbox"
+                  checked={confirmActions}
+                  disabled={!Object.values(agentPermissions).some(Boolean) || isLoading}
+                  onChange={(event) => setConfirmActions(event.target.checked)}
+                  className="h-3.5 w-3.5 accent-indigo-400"
+                />
+                <ShieldCheck className="h-3.5 w-3.5" />
+                Confirm agent changes for this request
+                {!Object.values(agentPermissions).some(Boolean) && <span className="text-zinc-600">(enable a permission above first)</span>}
+              </label>
               <textarea
                 ref={inputRef}
                 value={input}

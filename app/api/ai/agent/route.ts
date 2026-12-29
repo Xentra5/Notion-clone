@@ -5,6 +5,7 @@ import { connectToDatabase } from "@/lib/mongodb";
 import AgentMemory from "@/lib/models/agent-memory";
 import AgentSession from "@/lib/models/agent-session";
 import AgentActionLog from "@/lib/models/agent-action-log";
+import AgentSettings from "@/lib/models/agent-settings";
 import User from "@/lib/models/user";
 import { checkRateLimit } from "@/lib/ratelimit";
 import { cleanAiText } from "@/lib/clean-ai-text";
@@ -43,6 +44,7 @@ interface IncomingBody {
   personaId?: string;
   history?: Array<{ role: string; text: string }>;
   mode?: "fast" | "think" | "deepsearch";
+  confirmActions?: boolean;
 }
 
 /**
@@ -75,7 +77,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
-    const { message, displayMessage, sessionId, personaId = "project_hr", history, mode = "fast" } = body;
+    const { message, displayMessage, sessionId, personaId = "project_hr", history, mode = "fast", confirmActions = false } = body;
 
     if (typeof message !== "string" || !message.trim()) {
       return NextResponse.json({ error: "message is required" }, { status: 400 });
@@ -113,6 +115,15 @@ export async function POST(request: NextRequest) {
 
     const userEmail = session.user.email.toLowerCase();
     await connectToDatabase();
+
+    const agentSettings = await AgentSettings.findOne({ userId: userEmail }).lean();
+    const toolPermissions = {
+      confirmedForThisRequest: confirmActions === true,
+      allowPageChanges: Boolean(agentSettings?.allowPageChanges),
+      allowCalendarChanges: Boolean(agentSettings?.allowCalendarChanges),
+      allowEventDeletion: Boolean(agentSettings?.allowEventDeletion),
+      allowMemoryWrites: Boolean(agentSettings?.allowMemoryWrites),
+    };
 
     // Enforce & atomically increment free-tier quota
     let incrementedFreeQuota = false;
@@ -185,6 +196,7 @@ export async function POST(request: NextRequest) {
           history: safeHistory,
           persona: safePersonaId,
           memories: memoryStrings,
+          toolPermissions,
         }),
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(90000)]),
       });
