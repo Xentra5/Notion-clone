@@ -1338,6 +1338,10 @@ def _markdown_to_blocks(content: str) -> list:
     code_lines = []
     code_lang = "javascript"
 
+    in_math_block = False
+    math_close = "$$"
+    math_lines = []
+
     in_table = False
     table_lines = []
 
@@ -1395,6 +1399,65 @@ def _markdown_to_blocks(content: str) -> list:
 
         if in_code_block:
             code_lines.append(line)
+            continue
+
+        if in_math_block:
+            if stripped == math_close:
+                expr = "\n".join(math_lines).strip()
+                if expr:
+                    blocks.append({
+                        "id": f"agent-block-{len(blocks)}",
+                        "type": "math",
+                        "properties": {"text": expr, "latex": expr, "mermaidCode": expr},
+                    })
+                in_math_block = False
+                math_lines = []
+                continue
+            if stripped.endswith(math_close):
+                before = stripped[:-len(math_close)].strip()
+                if before:
+                    math_lines.append(before)
+                expr = "\n".join(math_lines).strip()
+                if expr:
+                    blocks.append({
+                        "id": f"agent-block-{len(blocks)}",
+                        "type": "math",
+                        "properties": {"text": expr, "latex": expr, "mermaidCode": expr},
+                    })
+                in_math_block = False
+                math_lines = []
+                continue
+            math_lines.append(line)
+            continue
+
+        single_math = re.match(r"^\$\$(.+?)\$\$$", stripped) or re.match(r"^\\\[(.+?)\\\]$", stripped)
+        if single_math and single_math.group(1).strip():
+            if in_table:
+                flush_table()
+            expr = single_math.group(1).strip()
+            blocks.append({
+                "id": f"agent-block-{len(blocks)}",
+                "type": "math",
+                "properties": {"text": expr, "latex": expr, "mermaidCode": expr},
+            })
+            continue
+
+        if stripped == "$$" or (stripped.startswith("$$") and "$$" not in stripped[2:]):
+            if in_table:
+                flush_table()
+            in_math_block = True
+            math_close = "$$"
+            first_part = stripped[2:].strip()
+            math_lines = [first_part] if first_part else []
+            continue
+
+        if stripped == r"\[" or (stripped.startswith(r"\[") and r"\]" not in stripped[2:]):
+            if in_table:
+                flush_table()
+            in_math_block = True
+            math_close = r"\]"
+            first_part = stripped[2:].strip()
+            math_lines = [first_part] if first_part else []
             continue
 
         # Table row detection
@@ -1507,6 +1570,15 @@ def _markdown_to_blocks(content: str) -> list:
                 "language": code_lang or "javascript",
             },
         })
+
+    if in_math_block and math_lines:
+        expr = "\n".join(math_lines).strip()
+        if expr:
+            blocks.append({
+                "id": f"agent-block-{len(blocks)}",
+                "type": "math",
+                "properties": {"text": expr, "latex": expr, "mermaidCode": expr},
+            })
 
     return blocks
 

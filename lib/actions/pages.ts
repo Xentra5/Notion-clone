@@ -24,6 +24,7 @@ export interface PageBlock {
     toggleChildren?: string;
     calloutIcon?: string;
     tableData?: string[][];
+    latex?: string;
     mermaidCode?: string;
     whiteboardData?: string;
   };
@@ -51,6 +52,7 @@ export interface WorkspaceMeta {
 export interface Page {
   _id: string;
   userId: string;
+  ownerUserId?: string | null;
   title: string;
   icon: string;
   font?: PageFont;
@@ -62,6 +64,7 @@ export interface Page {
   permission?: "Private" | "Workspace" | "Public";
   workspaceMeta?: WorkspaceMeta;
   blocks: PageBlock[];
+  version?: number;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
@@ -328,17 +331,19 @@ export async function updatePage(
   id: string,
   data: Partial<Pick<Page, "title" | "blocks" | "category" | "icon" | "font" | "coverImage" | "isStarred" | "permission" | "workspaceMeta">> & {
     parentPageId?: string | null;
+    expectedVersion?: number;
   }
 ): Promise<Page> {
+  const { expectedVersion, ...pageFields } = data;
   // 1. Optimistically apply change to local cache immediately
   const existing = pageDocCache.get(id)?.data || (await localStore.getPageLocal(id));
   const optimisticPage: Page = existing
     ? {
       ...existing,
-      ...data,
+      ...pageFields,
       updatedAt: new Date().toISOString(),
     }
-    : buildOptimisticPage(id, data);
+    : buildOptimisticPage(id, pageFields);
   setPageDocCache(id, optimisticPage, Date.now());
   void localStore.setPageLocal(optimisticPage);
 
@@ -347,14 +352,24 @@ export async function updatePage(
     const res = await fetch(`/api/pages/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(data),
+      body: JSON.stringify(expectedVersion !== undefined ? { ...pageFields, expectedVersion } : pageFields),
     });
 
     if (!res.ok) {
-      const errorData = await res.json().catch(() => ({} as { detail?: string; error?: string }));
-      const error = new Error(errorData.detail || errorData.error || `Failed to update page ${id}`);
+      const errorData = await res.json().catch(() => ({} as { detail?: string; error?: string; code?: string; currentVersion?: number; serverPage?: Page }));
+      const error = new Error(errorData.detail || errorData.error || `Failed to update page ${id}`) as Error & {
+        nonRetryable?: boolean;
+        status?: number;
+        code?: string;
+        currentVersion?: number;
+        serverPage?: Page;
+      };
+      error.status = res.status;
+      if (errorData.code) error.code = errorData.code;
+      if (typeof errorData.currentVersion === "number") error.currentVersion = errorData.currentVersion;
+      if (errorData.serverPage) error.serverPage = errorData.serverPage;
       if (res.status < 500) {
-        (error as Error & { nonRetryable?: boolean }).nonRetryable = true;
+        error.nonRetryable = true;
       }
       throw error;
     }
@@ -381,12 +396,12 @@ export async function updatePage(
     void localStore.enqueueMutation({
       type: "update",
       pageId: id,
-      payload: data,
+      payload: pageFields,
     });
 
     // Return optimistic page so user experience remains uninterrupted
     if (existing) {
-      return { ...existing, ...data, updatedAt: new Date().toISOString() };
+      return { ...existing, ...pageFields, updatedAt: new Date().toISOString() };
     }
     throw err;
   }

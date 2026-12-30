@@ -45,6 +45,8 @@ import { useWorkspaceStore } from "@/store/workspace-store";
 import { cleanAiText } from "@/lib/clean-ai-text";
 import { createPage } from "@/lib/actions/pages";
 import { parseMarkdownToBlocks } from "@/lib/markdown-blocks";
+import { splitBlockMathAndCode } from "@/lib/math-utils";
+import { MathFormula } from "@/components/ui/math-renderer";
 import { checklistItemToPageBlock } from "@/hooks/use-pages";
 import {
   appendVoiceTranscript,
@@ -306,12 +308,24 @@ function FormattedAssistantText({ text }: { text: string }) {
   };
 
   const cleanedText = cleanAiText(text);
-  const rawBlocks = cleanedText.split(/(```[\s\S]*?```)/g);
+  const rawBlocks = splitBlockMathAndCode(cleanedText);
 
   return (
     <div className="space-y-3 text-[15px] sm:text-[16px] leading-[1.75] text-zinc-100 font-normal">
-      {rawBlocks.map((block, idx) => {
-        if (block.startsWith("```") && block.endsWith("```")) {
+      {rawBlocks.map((segment, idx) => {
+        if (segment.type === "display_math") {
+          return (
+            <MathFormula
+              key={idx}
+              latex={segment.value}
+              displayMode={true}
+              className="border-white/10 bg-zinc-950/70 [&_.katex]:text-zinc-100"
+            />
+          );
+        }
+
+        if (segment.type === "code") {
+          const block = segment.value;
           const lines = block.slice(3, -3).trim().split("\n");
           const firstLine = lines[0].trim();
           const hasLang = !firstLine.includes(" ") && firstLine.length < 15;
@@ -346,6 +360,7 @@ function FormattedAssistantText({ text }: { text: string }) {
           );
         }
 
+        const block = segment.value;
         const lines = block.split(/\r?\n/);
         const renderedLines: React.ReactNode[] = [];
         for (let lIdx = 0; lIdx < lines.length; lIdx++) {
@@ -487,6 +502,26 @@ function renderInline(str: string): React.ReactNode {
         <code key={i} className="bg-zinc-800 text-zinc-100 px-2 py-0.5 rounded text-sm font-mono border border-white/10">
           {token.value}
         </code>
+      );
+    }
+    if (token.type === "inline_math") {
+      return (
+        <MathFormula
+          key={i}
+          latex={token.value}
+          displayMode={false}
+          className="mx-0.5 text-zinc-100"
+        />
+      );
+    }
+    if (token.type === "display_math") {
+      return (
+        <MathFormula
+          key={i}
+          latex={token.value}
+          displayMode={true}
+          className="border-white/10 bg-zinc-950/70 [&_.katex]:text-zinc-100"
+        />
       );
     }
     if (token.type === "link") {

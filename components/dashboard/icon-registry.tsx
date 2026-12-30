@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { buildIconifySvgUrl, CURATED_LANGUAGE_LOGOS } from "@/lib/icon-api";
 import {
   Code,
   Terminal,
@@ -61,6 +62,7 @@ export interface LogoDefinition {
   id: string;
   name: string;
   category: "Logos & Tech" | "Modern Icons";
+  group?: "brands" | "languages" | "frameworks";
   tags: string[];
   render: (props: { className?: string }) => React.ReactNode;
 }
@@ -818,7 +820,35 @@ function makeLucideIcon(
   };
 }
 
-export const MODERN_LOGOS: LogoDefinition[] = BUILT_IN_LOGOS;
+const EXTERNAL_LANGUAGE_LOGOS: LogoDefinition[] = CURATED_LANGUAGE_LOGOS.flatMap((spec) => {
+  const url = buildIconifySvgUrl(spec.prefix, spec.slug);
+  if (!url) return [];
+  return [
+    {
+      id: spec.id,
+      name: spec.name,
+      category: "Logos & Tech" as const,
+      group: spec.group,
+      tags: spec.tags,
+      render: ({ className = "w-full h-full" }) => (
+        <span
+          className={`inline-flex items-center justify-center rounded-[22%] p-[14%] border border-black/10 dark:border-white/15 overflow-hidden ${className}`}
+          style={{ backgroundColor: spec.tileBg }}
+        >
+          <img
+            src={url}
+            alt={spec.name}
+            loading="lazy"
+            decoding="async"
+            className="w-full h-full object-contain"
+          />
+        </span>
+      ),
+    },
+  ];
+});
+
+export const MODERN_LOGOS: LogoDefinition[] = [...BUILT_IN_LOGOS, ...EXTERNAL_LANGUAGE_LOGOS];
 
 export const MODERN_ICONS: LogoDefinition[] = [
   makeLucideIcon("terminal", "Terminal", Terminal, ["command", "cli", "bash", "code"], "text-emerald-500"),

@@ -58,6 +58,7 @@ export interface EditorProps {
   initialCoverImage?: string;
   initialIcon?: string;
   initialFont?: PageFont;
+  initialVersion?: number;
   isAiMeetingNote?: boolean;
   childPages?: Page[];
   onUserEdit?: () => void;
@@ -74,7 +75,7 @@ function makeBlock(type: BlockType = "paragraph", text = ""): ChecklistItem {
 }
 
 // ── Main Editor ───────────────────────────────────────────────────────────────
-export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, initialFont, isAiMeetingNote, childPages, onUserEdit, onSelectSubPage }: EditorProps) {
+export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, initialIcon, initialFont, initialVersion, isAiMeetingNote, childPages, onUserEdit, onSelectSubPage }: EditorProps) {
   const router = useRouter();
   const [pageEmoji, setPageEmoji] = useState(initialIcon || "📄");
   const [pageFont, setPageFont] = useState<PageFont>(() => normalizePageFont(initialFont));
@@ -142,9 +143,24 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     return () => document.removeEventListener("selectionchange", handleSelectionChange);
   }, []);
 
+  const handleAutosaveConflict = useCallback(
+    (info: { currentVersion: number; message: string }) => {
+      toast.error(info.message, {
+        duration: 8000,
+        action: {
+          label: "Reload",
+          onClick: () => window.location.reload(),
+        },
+      });
+    },
+    []
+  );
+
   const { scheduleAutosave, immediatelySave, cancelAutosave, retryAutosave, markDirty: markAutosaveDirty } = useAutosave({
     pageId,
+    initialVersion: initialVersion ?? 1,
     onStatusChange: setSaveStatus,
+    onConflict: handleAutosaveConflict,
   });
 
   const markDirty = useCallback(() => {
@@ -290,6 +306,9 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         if (plainText) lines.push(`▶ ${plainText}${item.toggleChildren ? `\n  ${item.toggleChildren}` : ""}`);
       } else if (item.type === "code") {
         if (item.text?.trim()) lines.push(`\`\`\`${item.codeLanguage || ""}\n${item.text.trim()}\n\`\`\``);
+      } else if (item.type === "math") {
+        const latex = (item.mermaidCode || item.text || "").trim();
+        if (latex) lines.push(`$$\n${latex}\n$$`);
       } else if (item.type === "table" && item.tableData && item.tableData.length > 0) {
         const tableStr = item.tableData.map(row => row.join(" | ")).join("\n");
         if (tableStr.trim()) lines.push(`\n[Table]\n${tableStr}`);
@@ -340,10 +359,14 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
         }
 
         const currentItems = itemsRef.current;
+        const firstBlock = currentItems[0];
         const isInitialEmpty =
           currentItems.length === 1 &&
-          (!currentItems[0].text || !currentItems[0].text.trim()) &&
-          (currentItems[0].type === "paragraph" || !currentItems[0].type);
+          (!firstBlock.type || firstBlock.type === "paragraph") &&
+          (!firstBlock.text || !firstBlock.text.trim()) &&
+          !firstBlock.mermaidCode &&
+          !firstBlock.whiteboardData &&
+          !firstBlock.url;
         const nextItems = isInitialEmpty ? newBlocks : [...currentItems, ...newBlocks];
 
         setItems(nextItems);
@@ -516,6 +539,12 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
             b.id === id ? { ...b, type: "code", text: "", codeLanguage: "javascript" } : b
           );
         }
+        // Math Equation ($$)
+        if (text === "$$") {
+          return prev.map((b) =>
+            b.id === id ? { ...b, type: "math", text: "", mermaidCode: "" } : b
+          );
+        }
       }
 
       return prev.map((b) => (b.id === id ? { ...b, text } : b));
@@ -528,7 +557,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
 
     // Check if the pasted text has multiple lines or markdown structures
     const hasMultipleLines = text.includes("\n");
-    const hasMarkdown = /^#+\s+|^\s*[-*+•]\s+|^\s*\d+[\.\)]\s+|^\s*```|^\s*>\s+|^\s*\[[ xX]\]/m.test(text);
+    const hasMarkdown = /^#+\s+|^\s*[-*+•]\s+|^\s*\d+[\.\)]\s+|^\s*```|^\s*\$\$|^\s*\\\[|^\s*>\s+|^\s*\[[ xX]\]/m.test(text);
 
     if (hasMultipleLines || hasMarkdown) {
       e.preventDefault();
@@ -594,8 +623,16 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
     commitItems(prev => prev.map(b => b.id === id ? { ...b, url } : b));
   }, [commitItems]);
 
-  const updateMermaidCode = useCallback((id: string, mermaidCode: string) => {
-    commitItems(prev => prev.map(b => b.id === id ? { ...b, mermaidCode } : b));
+  const updateMermaidCode = useCallback((id: string, source: string) => {
+    commitItems(prev =>
+      prev.map(b =>
+        b.id === id
+          ? b.type === "math"
+            ? { ...b, latex: source, mermaidCode: source }
+            : { ...b, mermaidCode: source }
+          : b
+      )
+    );
   }, [commitItems]);
 
   const updateWhiteboardData = useCallback((id: string, whiteboardData: string) => {
@@ -1128,37 +1165,55 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
   const handleInsertBelow = useCallback((newText: string) => {
     const parsed = parseMarkdownToBlocks(newText);
     const blocksToInsert = parsed.length > 0 ? parsed : [makeBlock("paragraph", newText)];
-    commitItems((prev) => {
-      const idx = focusedId ? prev.findIndex((b) => b.id === focusedId) : prev.length - 1;
-      const next = [...prev];
-      if (idx >= 0) {
-        next.splice(idx + 1, 0, ...blocksToInsert);
-      } else {
-        next.push(...blocksToInsert);
-      }
-      return next;
-    });
+    const prev = itemsRef.current;
+    const idx = focusedId ? prev.findIndex((b) => b.id === focusedId) : prev.length - 1;
+    const next = [...prev];
+    if (idx >= 0) {
+      next.splice(idx + 1, 0, ...blocksToInsert);
+    } else {
+      next.push(...blocksToInsert);
+    }
+    itemsRef.current = next;
+    markDirty();
+    setItems(next);
+    immediatelySave(currentTitleRef.current || "Untitled", next);
     setSelectionRect(null);
     setSelectedText("");
-  }, [focusedId, commitItems]);
+  }, [focusedId, markDirty, immediatelySave]);
 
   const handleTriggerInlineAi = useCallback((blockId: string) => {
     setActiveAiGeneratorBlockId(blockId);
   }, []);
 
   const handleApplyAiGeneratedBlocks = useCallback((targetBlockId: string, newBlocks: ChecklistItem[]) => {
-    commitItems((prev) => {
-      const idx = prev.findIndex((b) => b.id === targetBlockId);
-      if (idx < 0) return [...prev, ...newBlocks];
-      const next = [...prev];
-      next.splice(idx, 1, ...newBlocks);
-      return next;
-    });
-    setActiveAiGeneratorBlockId(null);
-    if (newBlocks.length > 0) {
-      setTimeout(() => focusBlock(newBlocks[0].id, true), 50);
+    if (!newBlocks || newBlocks.length === 0) return;
+    const prev = itemsRef.current;
+    const idx = prev.findIndex((b) => b.id === targetBlockId);
+    const next = [...prev];
+    if (idx < 0) {
+      next.push(...newBlocks);
+    } else {
+      const target = prev[idx];
+      const isEmptyParagraph =
+        (!target.type || target.type === "paragraph") &&
+        !target.text?.trim() &&
+        !target.mermaidCode &&
+        !target.whiteboardData &&
+        !target.url;
+      // Preserve any existing content instead of overwriting it.
+      if (isEmptyParagraph) {
+        next.splice(idx, 1, ...newBlocks);
+      } else {
+        next.splice(idx + 1, 0, ...newBlocks);
+      }
     }
-  }, [focusBlock, commitItems]);
+    itemsRef.current = next;
+    markDirty();
+    setItems(next);
+    immediatelySave(currentTitleRef.current || "Untitled", next);
+    setActiveAiGeneratorBlockId(null);
+    setTimeout(() => focusBlock(newBlocks[0].id, true), 50);
+  }, [focusBlock, markDirty, immediatelySave]);
 
   if (isAiMeetingNote || activeTitle === "AI Meeting Note") {
     return (
@@ -1263,6 +1318,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
             }
           }}
           saveStatus={saveStatus}
+          hasPageId={Boolean(pageId)}
           blockCount={items.filter((item) => item.text.trim() || item.type !== "paragraph").length}
           wordCount={documentStats.wordCount}
           readingMinutes={documentStats.readingMinutes}
@@ -1290,6 +1346,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                   onDismissGhost={dismissGhost}
                   onTriggerInlineAi={handleTriggerInlineAi}
                   onFocus={setFocusedId}
+                  onBlur={(id) => setFocusedId((current) => (current === id ? null : current))}
                   onUpdateText={updateText}
                   onUpdateLanguage={updateLanguage}
                   onUpdateCalloutIcon={updateCalloutIcon}

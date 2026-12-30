@@ -1,8 +1,12 @@
+import { splitMathAndCode } from "./math-utils.ts";
+
 export type InlineToken =
   | { type: "text"; value: string }
   | { type: "bold"; value: string }
   | { type: "italic"; value: string }
   | { type: "code"; value: string }
+  | { type: "inline_math"; value: string }
+  | { type: "display_math"; value: string }
   | { type: "link"; label: string; href: string };
 
 /**
@@ -22,43 +26,61 @@ export function isSafeHref(rawUrl: string): boolean {
 }
 
 /**
- * Tokenizes inline markdown (**bold**, *italic*, `code`, [label](url)) into structured segments.
+ * Tokenizes inline markdown (**bold**, *italic*, `code`, [label](url)) and LaTeX
+ * math (`$$...$$`, `\[...\]`, `\(...\)`, `$...$`) into structured segments.
  */
 export function tokenizeInlineMarkdown(input: string): InlineToken[] {
   if (!input) return [];
-  const pattern = /(\[[^\]]+\]\((?:[^()\s]+|\([^()\s]*\))+\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g;
   const tokens: InlineToken[] = [];
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
+  const pattern = /(\[[^\]]+\]\((?:[^()\s]+|\([^()\s]*\))+\)|\*\*[^*]+\*\*|\*[^*\n]+\*)/g;
 
-  while ((match = pattern.exec(input)) !== null) {
-    if (match.index > lastIndex) {
-      tokens.push({ type: "text", value: input.slice(lastIndex, match.index) });
+  for (const seg of splitMathAndCode(input)) {
+    if (seg.type === "inline_math") {
+      tokens.push({ type: "inline_math", value: seg.value });
+      continue;
+    }
+    if (seg.type === "display_math") {
+      tokens.push({ type: "display_math", value: seg.value });
+      continue;
+    }
+    if (seg.type === "code") {
+      const inner = seg.value.replace(/^`+|`+$/g, "");
+      tokens.push({ type: "code", value: inner });
+      continue;
     }
 
-    const token = match[0];
-    if (token.startsWith("[")) {
-      const linkMatch = token.match(/^\[([^\]]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)$/);
-      if (linkMatch && isSafeHref(linkMatch[2])) {
-        tokens.push({ type: "link", label: linkMatch[1], href: linkMatch[2].trim() });
-      } else {
-        tokens.push({ type: "text", value: linkMatch ? linkMatch[1] : token });
+    const chunk = seg.value;
+    let lastIndex = 0;
+    let match: RegExpExecArray | null;
+    pattern.lastIndex = 0;
+
+    while ((match = pattern.exec(chunk)) !== null) {
+      if (match.index > lastIndex) {
+        tokens.push({ type: "text", value: chunk.slice(lastIndex, match.index) });
       }
-    } else if (token.startsWith("**") && token.endsWith("**")) {
-      tokens.push({ type: "bold", value: token.slice(2, -2) });
-    } else if (token.startsWith("`") && token.endsWith("`")) {
-      tokens.push({ type: "code", value: token.slice(1, -1) });
-    } else if (token.startsWith("*") && token.endsWith("*")) {
-      tokens.push({ type: "italic", value: token.slice(1, -1) });
-    } else {
-      tokens.push({ type: "text", value: token });
+
+      const token = match[0];
+      if (token.startsWith("[")) {
+        const linkMatch = token.match(/^\[([^\]]+)\]\(((?:[^()\s]+|\([^()\s]*\))+)\)$/);
+        if (linkMatch && isSafeHref(linkMatch[2])) {
+          tokens.push({ type: "link", label: linkMatch[1], href: linkMatch[2].trim() });
+        } else {
+          tokens.push({ type: "text", value: linkMatch ? linkMatch[1] : token });
+        }
+      } else if (token.startsWith("**") && token.endsWith("**")) {
+        tokens.push({ type: "bold", value: token.slice(2, -2) });
+      } else if (token.startsWith("*") && token.endsWith("*")) {
+        tokens.push({ type: "italic", value: token.slice(1, -1) });
+      } else {
+        tokens.push({ type: "text", value: token });
+      }
+
+      lastIndex = pattern.lastIndex;
     }
 
-    lastIndex = pattern.lastIndex;
-  }
-
-  if (lastIndex < input.length) {
-    tokens.push({ type: "text", value: input.slice(lastIndex) });
+    if (lastIndex < chunk.length) {
+      tokens.push({ type: "text", value: chunk.slice(lastIndex) });
+    }
   }
 
   return tokens;
@@ -100,6 +122,9 @@ export function derivePageTitleFromAnswer(markdown: string): string {
       .replace(/\*\*([^*]+)\*\*/g, "$1")
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/`([^`]+)`/g, "$1")
+      .replace(/\$\$([\s\S]*?)\$\$/g, "$1")
+      .replace(/\\\[([\s\S]*?)\\\]/g, "$1")
+      .replace(/\\\(([\s\S]*?)\\\)/g, "$1")
       .trim();
     if (cleaned) {
       return cleaned.length > 72 ? `${cleaned.slice(0, 69).trimEnd()}...` : cleaned;

@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import type { ChecklistItem, KanbanColumn } from "@/hooks/use-pages";
 import { getPlaceholder } from "./SlashCommandMenu";
 import { hasInlineHtml, sanitizeInlineHtml } from "@/lib/editor-utils";
+import { renderInlineMarkupHtml } from "@/lib/math-utils";
 import { EmojiDropdown } from "./EmojiPicker";
 import { PageIcon } from "../page-icon";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -43,6 +44,13 @@ const MathBlock = dynamic(() => import("./MathBlock").then((m) => m.MathBlock), 
   ssr: false,
   loading: BlockWidgetFallback,
 });
+
+function renderInlineMarkup(source: string) {
+  if (hasInlineHtml(source)) {
+    return renderInlineMarkupHtml(sanitizeInlineHtml(source), { isSanitizedHtml: true });
+  }
+  return renderInlineMarkupHtml(source, { isSanitizedHtml: false });
+}
 const IframeEmbedBlock = dynamic(() => import("./IframeEmbedBlock").then((m) => m.IframeEmbedBlock), {
   ssr: false,
   loading: BlockWidgetFallback,
@@ -68,6 +76,7 @@ export interface BlockProps {
   onDismissGhost?: () => void;
   onTriggerInlineAi?: (blockId: string) => void;
   onFocus: (id: string) => void;
+  onBlur?: (id: string) => void;
   onUpdateText: (id: string, text: string) => void;
   onUpdateLanguage?: (id: string, language: string) => void;
   onUpdateCalloutIcon?: (id: string, icon: string) => void;
@@ -111,6 +120,7 @@ export function areBlockPropsEqual(prev: BlockProps, next: BlockProps): boolean 
   if (p.calloutIcon !== n.calloutIcon) return false;
   if (p.tableData !== n.tableData) return false;
   if (p.kanbanColumns !== n.kanbanColumns) return false;
+  if (p.latex !== n.latex) return false;
   if (p.mermaidCode !== n.mermaidCode) return false;
   if (p.whiteboardData !== n.whiteboardData) return false;
 
@@ -126,6 +136,7 @@ export const BlockItem = memo(function BlockItem({
   onDismissGhost,
   onTriggerInlineAi,
   onFocus,
+  onBlur,
   onUpdateText,
   onUpdateLanguage,
   onUpdateCalloutIcon,
@@ -150,23 +161,21 @@ export const BlockItem = memo(function BlockItem({
   const [toggleOpen, setToggleOpen] = useState(false);
   const [showCalloutPicker, setShowCalloutPicker] = useState(false);
 
-  // Synchronize contentEditable text on blur/initial mount or programmatic block-type conversion
+  // Show source while editing and formatted Markdown/LaTeX while idle.
   useLayoutEffect(() => {
     const el = elRef.current;
     if (!el) return;
     const typeConverted = prevTypeRef.current !== item.type;
     prevTypeRef.current = item.type;
-    if (document.activeElement === el && !typeConverted) return;
     const value = item.text || "";
-    if (hasInlineHtml(value)) {
-      const safe = sanitizeInlineHtml(value);
-      if (el.innerHTML !== safe) {
-        el.innerHTML = safe;
-      }
-    } else if (el.innerText !== value) {
-      el.innerText = value;
+    if (isFocused && document.activeElement === el && !typeConverted) return;
+    if (isFocused) {
+      if (el.innerText !== value) el.innerText = value;
+    } else {
+      const rendered = renderInlineMarkup(value);
+      if (el.innerHTML !== rendered) el.innerHTML = rendered;
     }
-  }, [item.text, item.type]);
+  }, [item.text, item.type, isFocused]);
 
   useEffect(() => {
     if (isFocused) elRef.current?.focus();
@@ -182,6 +191,8 @@ export const BlockItem = memo(function BlockItem({
 
   const handleInput = (e: React.FormEvent<HTMLElement>) => {
     const target = e.target as HTMLElement;
+    // Never serialize KaTeX DOM spans back into block text if an input fires unexpectedly.
+    if (target.querySelector(".katex")) return;
     const hasFormatting = Boolean(
       target.querySelector("b,strong,i,em,u,s,strike,del,code,a,span,font")
     );
@@ -221,6 +232,7 @@ export const BlockItem = memo(function BlockItem({
     onInput: handleInput,
     onKeyDown: handleKD,
     onFocus: handleFocus,
+    onBlur: () => onBlur?.(item.id),
     onPaste: (e: React.ClipboardEvent<HTMLElement>) => onPaste?.(e, item.id),
     "data-placeholder": item.text ? undefined : getPlaceholder(item.type),
   };
@@ -676,7 +688,7 @@ export const BlockItem = memo(function BlockItem({
             fallbackMessage="Could not render the math equation."
           >
             <MathBlock
-              code={item.mermaidCode}
+              code={item.latex || item.mermaidCode || item.text}
               onUpdateCode={(code) => onUpdateMermaidCode?.(item.id, code)}
               displayMode={true}
             />

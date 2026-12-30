@@ -53,40 +53,49 @@ async function callGemini(
     throw new Error("GEMINI_API_KEY is not configured.");
   }
   const cleanKey = GEMINI_API_KEY.replace(/^["']|["']$/g, "").trim();
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const primaryModel = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+  const candidateModels = primaryModel === "gemini-2.5-flash"
+    ? [primaryModel]
+    : [primaryModel, "gemini-2.5-flash"];
 
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
-      cleanKey
-    )}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents: [{ parts: [{ text: prompt }] }],
-        safetySettings: GEMINI_SAFETY_SETTINGS,
-        generationConfig: {
-          maxOutputTokens: maxTokens,
-          temperature,
-        },
-      }),
-      signal: AbortSignal.timeout(25000),
+  let lastError: Error | null = null;
+  for (const model of candidateModels) {
+    const response = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+        cleanKey
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ parts: [{ text: prompt }] }],
+          safetySettings: GEMINI_SAFETY_SETTINGS,
+          generationConfig: {
+            maxOutputTokens: maxTokens,
+            temperature,
+          },
+        }),
+        signal: AbortSignal.timeout(25000),
+      }
+    );
+
+    if (!response.ok) {
+      const errText = await response.text().catch(() => "");
+      lastError = new Error(`Gemini API error (${response.status}) on ${model}: ${errText}`);
+      continue;
     }
-  );
 
-  if (!response.ok) {
-    const errText = await response.text().catch(() => "");
-    throw new Error(`Gemini API error (${response.status}): ${errText}`);
+    const data = await response.json();
+    const finishReason = data?.candidates?.[0]?.finishReason;
+    if (data?.promptFeedback?.blockReason || finishReason === "SAFETY" || finishReason === "RECITATION") {
+      return "I cannot generate content that violates workspace safety policies.";
+    }
+    const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    return scanAndRedactOutput(cleanAiText(rawText)).text;
   }
 
-  const data = await response.json();
-  const finishReason = data?.candidates?.[0]?.finishReason;
-  if (data?.promptFeedback?.blockReason || finishReason === "SAFETY" || finishReason === "RECITATION") {
-    return "I cannot generate content that violates workspace safety policies.";
-  }
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  return scanAndRedactOutput(cleanAiText(rawText)).text;
+  throw lastError ?? new Error("Gemini API request failed.");
 }
 
 export async function POST(request: NextRequest) {
@@ -261,14 +270,17 @@ OUTPUT RULES:
       const pageTitle = sanitizeUntrustedText((body.pageTitle || "Untitled").trim(), 200);
       const pageContext = sanitizeUntrustedText((body.pageContext || "").slice(-1200), 1200);
 
-      const prompt = `Current Page Title: "${pageTitle}"
-${pageContext ? `<workspace_context>\n${pageContext}\n</workspace_context>\n` : ""}
-<user_question>
+      const prompt = `<user_question>
 ${sanitizeUntrustedText(userPrompt, 3000)}
 </user_question>
 
-TASK: Generate high-quality, structured Markdown content tailored to the request.
+Optional background (ONLY use if the user's request directly refers to this page):
+- Page Title: "${pageTitle}"
+${pageContext ? `<workspace_context>\n${pageContext}\n</workspace_context>\n` : ""}
+TASK: Fulfill <user_question> directly and accurately with structured Markdown content.
 RULES:
+- Treat <user_question> as the sole primary task even if it contains typos or refers to a completely different topic from the page title.
+- Do NOT write about the page title unless <user_question> asks about it.
 - Use clean Markdown format (headings #, ##, ###, bullet points -, numbered lists 1., checkboxes [ ], blockquotes >, tables, or code blocks).
 - Do NOT output greetings, conversational filler, or self-referential commentary.`;
 

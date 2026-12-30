@@ -3,7 +3,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Page, { resolveAncestors } from "@/lib/models/page";
+import User from "@/lib/models/user";
 import { checkPageAccess, invalidateSharedPageCaches } from "@/lib/page-access";
+import {
+  normalizeBlockTree,
+  sanitizeBlockProperties,
+  sanitizePageIcon,
+  validateBlocksPayloadSize,
+} from "@/lib/page-schema-utils";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
 
@@ -14,25 +21,6 @@ interface RouteParams {
 const VALID_CATEGORIES = new Set(["Private", "Shared", "Meetings"]);
 const VALID_PERMISSIONS = new Set(["Private", "Workspace", "Public"]);
 const VALID_FONTS = new Set(["sans", "serif", "mono", "readable"]);
-
-function sanitizeBlockProperties(rawProps: Record<string, unknown>): Record<string, unknown> {
-  const safe: Record<string, unknown> = {};
-  if (typeof rawProps.title === "string") safe.title = rawProps.title.slice(0, 500);
-  if (typeof rawProps.text === "string") safe.text = rawProps.text.slice(0, 50_000);
-  if (typeof rawProps.checked === "boolean") safe.checked = rawProps.checked;
-  if (typeof rawProps.language === "string") safe.language = rawProps.language.slice(0, 50);
-  if (typeof rawProps.subPageId === "string") safe.subPageId = rawProps.subPageId.slice(0, 64);
-  if (typeof rawProps.url === "string") safe.url = rawProps.url.slice(0, 2048);
-  if (typeof rawProps.fileName === "string") safe.fileName = rawProps.fileName.slice(0, 255);
-  if (typeof rawProps.fileSize === "string") safe.fileSize = rawProps.fileSize.slice(0, 64);
-  if (typeof rawProps.toggleChildren === "string") safe.toggleChildren = rawProps.toggleChildren.slice(0, 50_000);
-  if (typeof rawProps.calloutIcon === "string") safe.calloutIcon = rawProps.calloutIcon.slice(0, 64);
-  if (typeof rawProps.mermaidCode === "string") safe.mermaidCode = rawProps.mermaidCode.slice(0, 50_000);
-  if (typeof rawProps.whiteboardData === "string") safe.whiteboardData = rawProps.whiteboardData.slice(0, 500_000);
-  if (Array.isArray(rawProps.tableData)) safe.tableData = rawProps.tableData.slice(0, 500);
-  if (Array.isArray(rawProps.kanbanColumns)) safe.kanbanColumns = rawProps.kanbanColumns.slice(0, 50);
-  return safe;
-}
 
 // GET /api/pages/[id] — fetch a single page by its MongoDB _id
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -108,10 +96,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const ownerEmail = access.page.userId.toLowerCase();
-    const { title, blocks, category, icon, font, coverImage, parentPageId, isStarred, permission, workspaceMeta } = body as Record<string, unknown>;
+    const {
+      title,
+      blocks,
+      category,
+      icon,
+      font,
+      coverImage,
+      parentPageId,
+      isStarred,
+      permission,
+      workspaceMeta,
+      expectedVersion,
+    } = body as Record<string, unknown>;
 
     // Build update payload from only the allowed & validated fields
     const $set: Record<string, unknown> = {};
+    const $inc: Record<string, number> = {};
     if (title !== undefined) {
       if (typeof title !== "string" || !title.trim()) {
         return NextResponse.json({ error: "Page title cannot be empty" }, { status: 400 });
@@ -135,10 +136,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           invalidBlock = true;
           return { id: `invalid-${index}`, type: "paragraph", properties: {} };
         }
+        const blockType =
+          typeof candidate.type === "string" && candidate.type.trim()
+            ? candidate.type.trim().slice(0, 64)
+            : "paragraph";
         return {
           id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id.slice(0, 128) : crypto.randomUUID(),
-          type: typeof candidate.type === "string" && candidate.type.trim() ? candidate.type.slice(0, 64) : "paragraph",
-          properties: sanitizeBlockProperties(properties as Record<string, unknown>),
+          type: blockType,
+          properties: sanitizeBlockProperties(properties as Record<string, unknown>, blockType),
           ...(Array.isArray(candidate.content)
             ? { content: candidate.content.filter((item): item is string => typeof item === "string").slice(0, 500) }
             : {}),
@@ -148,7 +153,12 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (invalidBlock) {
         return NextResponse.json({ error: "Invalid block data" }, { status: 400 });
       }
-      $set.blocks = normalizedBlocks;
+      const treeBlocks = normalizeBlockTree(normalizedBlocks);
+      if (!validateBlocksPayloadSize(treeBlocks).ok) {
+        return NextResponse.json({ error: "Page content exceeds safe 12 MB document limit" }, { status: 413 });
+      }
+      $set.blocks = treeBlocks;
+      $inc.version = 1;
     }
     if (category !== undefined) {
       if (typeof category !== "string" || !VALID_CATEGORIES.has(category)) {
@@ -156,8 +166,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
       $set.category = category;
     }
-    if (icon !== undefined && typeof icon === "string") {
-      $set.icon = icon.slice(0, 512);
+    if (icon !== undefined) {
+      const safeIcon = sanitizePageIcon(icon);
+      if (!safeIcon) {
+        return NextResponse.json(
+          { error: "Invalid page icon format or size (max 256 KB raster image)" },
+          { status: 400 }
+        );
+      }
+      $set.icon = safeIcon;
     }
     if (font !== undefined) {
       if (typeof font !== "string" || !VALID_FONTS.has(font)) {
@@ -253,13 +270,62 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    // Lazily backfill ownerUserId (ObjectId ref) on legacy pages that only have email userId.
+    if (!(access.page as { ownerUserId?: unknown }).ownerUserId) {
+      const ownerDoc = (await User.findOne({ email: ownerEmail }).select("_id").lean()) as { _id: mongoose.Types.ObjectId } | null;
+      if (ownerDoc?._id) {
+        $set.ownerUserId = ownerDoc._id;
+      }
+    }
+
+    const updateFilter: Record<string, unknown> = {
+      _id: id,
+      userId: ownerEmail,
+      $and: [{ $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }] }],
+    };
+
+    const enforceVersion =
+      $set.blocks !== undefined &&
+      typeof expectedVersion === "number" &&
+      Number.isInteger(expectedVersion) &&
+      expectedVersion >= 1;
+
+    if (enforceVersion) {
+      (updateFilter.$and as Record<string, unknown>[]).push(
+        expectedVersion === 1
+          ? { $or: [{ version: 1 }, { version: { $exists: false } }] }
+          : { version: expectedVersion }
+      );
+    }
+
+    const updateDoc: Record<string, unknown> = { $set };
+    if (Object.keys($inc).length > 0) updateDoc.$inc = $inc;
+
     const page = await Page.findOneAndUpdate(
-      { _id: id, userId: ownerEmail, $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }] },
-      { $set },
+      updateFilter,
+      updateDoc,
       { returnDocument: "after", lean: true, runValidators: true }
     );
 
     if (!page) {
+      if (enforceVersion) {
+        const latest = (await Page.findOne({
+          _id: id,
+          userId: ownerEmail,
+          $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
+        }).lean()) as { version?: number } | null;
+        if (latest) {
+          return NextResponse.json(
+            {
+              error: "This page was updated in another tab or session. Reload to avoid overwriting newer changes.",
+              code: "VERSION_CONFLICT",
+              currentVersion: latest.version ?? 1,
+              serverPage: latest,
+            },
+            { status: 409 }
+          );
+        }
+      }
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
@@ -323,6 +389,25 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     if (isPermanent) {
       const result = await Page.deleteMany({ _id: { $in: targetIds }, userId: userEmail });
       if (result.deletedCount === 0) return NextResponse.json({ error: "Page not found" }, { status: 404 });
+
+      // Clear dangling `subPageId` links in surviving parent pages after permanent deletion.
+      const affectedParents = (await Page.find({
+        userId: userEmail,
+        "blocks.properties.subPageId": { $in: targetIds },
+      })
+        .select("_id")
+        .lean()) as { _id: mongoose.Types.ObjectId }[];
+
+      if (affectedParents.length > 0) {
+        await Page.updateMany(
+          { userId: userEmail, "blocks.properties.subPageId": { $in: targetIds } },
+          { $set: { "blocks.$[elem].properties.subPageId": "" } },
+          { arrayFilters: [{ "elem.properties.subPageId": { $in: targetIds } }] }
+        );
+        for (const p of affectedParents) {
+          serverCache.invalidate(`page:doc:${p._id.toString()}:${userEmail}`);
+        }
+      }
     } else {
       const now = new Date();
       const result = await Page.updateMany(

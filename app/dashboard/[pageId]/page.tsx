@@ -94,8 +94,25 @@ function toChecklistItem(block: PageBlock): ChecklistItem {
     } else if (trimmed === "---" || trimmed === "***" || trimmed === "___") {
       type = "divider";
       text = "";
+    } else if (/^\$\$(.+?)\$\$$/.test(trimmed) || /^\\\[(.+?)\\\]$/.test(trimmed)) {
+      const m = /^\$\$(.+?)\$\$$/.exec(trimmed) || /^\\\[(.+?)\\\]$/.exec(trimmed);
+      if (m?.[1]?.trim()) {
+        type = "math";
+        text = m[1].trim();
+      }
     }
   }
+
+  const rawProps = block.properties as {
+    toggleChildren?: string;
+    tableData?: string[][];
+    url?: string;
+    fileName?: string;
+    fileSize?: string;
+    mermaidCode?: string;
+    latex?: string;
+    whiteboardData?: string;
+  };
 
   return {
     id: block.id,
@@ -103,16 +120,24 @@ function toChecklistItem(block: PageBlock): ChecklistItem {
     text,
     checked,
     calloutIcon,
-    toggleChildren: (block.properties as { toggleChildren?: string })?.toggleChildren ?? "",
-    tableData: (block.properties as { tableData?: string[][] })?.tableData,
+    toggleChildren: rawProps?.toggleChildren ?? "",
+    tableData: rawProps?.tableData,
     codeLanguage: block.properties?.language ?? "javascript",
     subPageId: block.properties?.subPageId ?? "",
     kanbanColumns: (block.properties?.kanbanColumns as never) ?? [],
-    url: (block.properties as { url?: string })?.url ?? "",
-    fileName: (block.properties as { fileName?: string })?.fileName ?? "",
-    fileSize: (block.properties as { fileSize?: string })?.fileSize ?? "",
-    mermaidCode: (block.properties as { mermaidCode?: string })?.mermaidCode ?? "",
-    whiteboardData: (block.properties as { whiteboardData?: string })?.whiteboardData ?? "",
+    url: rawProps?.url ?? "",
+    fileName: rawProps?.fileName ?? "",
+    fileSize: rawProps?.fileSize ?? "",
+    latex:
+      type === "math"
+        ? (rawProps?.latex || rawProps?.mermaidCode || text || "")
+        : (rawProps?.latex ?? ""),
+    mermaidCode:
+      rawProps?.mermaidCode ||
+      (type === "math" ? rawProps?.latex || text || "" : ""),
+    whiteboardData: rawProps?.whiteboardData ?? "",
+    ...(typeof block.parent === "string" ? { parent: block.parent } : {}),
+    ...(Array.isArray(block.content) ? { content: block.content } : {}),
   };
 }
 
@@ -303,6 +328,7 @@ export default function PageRoute({ params }: PageRouteProps) {
       initialCoverImage={page.coverImage}
       initialIcon={page.icon || "📄"}
       initialFont={page.font}
+      initialVersion={page.version ?? 1}
       isAiMeetingNote={Boolean(page.isAiMeetingNote)}
       childPages={childPages}
       onUserEdit={handleUserEdit}

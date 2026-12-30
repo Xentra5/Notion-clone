@@ -5,6 +5,80 @@ import { Sparkles, X, Send, Bot, User as UserIcon, Lock } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { PricingModal } from "../pricing-modal";
 import { cleanAiText } from "@/lib/clean-ai-text";
+import { tokenizeInlineMarkdown } from "@/lib/agent-formatting";
+import { splitBlockMathAndCode } from "@/lib/math-utils";
+import { MathFormula } from "@/components/ui/math-renderer";
+
+function renderModalAssistantMessage(raw: string) {
+  const cleaned = cleanAiText(raw);
+  const blocks = splitBlockMathAndCode(cleaned);
+  return blocks.map((block, bIdx) => {
+    if (block.type === "display_math") {
+      return (
+        <MathFormula
+          key={bIdx}
+          latex={block.value}
+          displayMode={true}
+          className="border-white/10 bg-black/40 [&_.katex]:text-neutral-100 my-1.5"
+        />
+      );
+    }
+    if (block.type === "code") {
+      const code = block.value.replace(/^```[^\n]*\n?/, "").replace(/```$/, "").trim();
+      return (
+        <pre
+          key={bIdx}
+          className="my-1.5 overflow-x-auto rounded-lg border border-white/10 bg-black/60 p-2.5 font-mono text-[11px] text-emerald-300"
+        >
+          <code>{code}</code>
+        </pre>
+      );
+    }
+    return (
+      <span key={bIdx}>
+        {tokenizeInlineMarkdown(block.value).map((token, tIdx) => {
+          if (token.type === "inline_math") {
+            return <MathFormula key={tIdx} latex={token.value} className="mx-0.5 text-neutral-100" />;
+          }
+          if (token.type === "display_math") {
+            return (
+              <MathFormula
+                key={tIdx}
+                latex={token.value}
+                displayMode={true}
+                className="border-white/10 bg-black/40 [&_.katex]:text-neutral-100 my-1.5"
+              />
+            );
+          }
+          if (token.type === "bold") return <strong key={tIdx} className="font-semibold text-white">{token.value}</strong>;
+          if (token.type === "italic") return <em key={tIdx} className="italic">{token.value}</em>;
+          if (token.type === "code") {
+            return (
+              <code key={tIdx} className="rounded bg-black/50 px-1 py-0.5 font-mono text-[11px] text-neutral-100">
+                {token.value}
+              </code>
+            );
+          }
+          if (token.type === "link") {
+            const isExternal = /^https?:\/\//i.test(token.href);
+            return (
+              <a
+                key={tIdx}
+                href={token.href}
+                target={isExternal ? "_blank" : undefined}
+                rel={isExternal ? "noopener noreferrer" : undefined}
+                className="text-sky-400 underline"
+              >
+                {token.label}
+              </a>
+            );
+          }
+          return token.value;
+        })}
+      </span>
+    );
+  });
+}
 
 interface AiChatModalProps {
   isOpen: boolean;
@@ -127,7 +201,7 @@ export function AiChatModal({ isOpen, onClose }: AiChatModalProps) {
                       : "bg-[#282828] border border-[#373737] text-neutral-200"
                   }`}
                 >
-                  {msg.role === "assistant" ? cleanAiText(msg.text) : msg.text}
+                  {msg.role === "assistant" ? renderModalAssistantMessage(msg.text) : msg.text}
                 </div>
               </div>
             ))}

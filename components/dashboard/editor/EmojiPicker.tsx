@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Search, X, Shuffle, Sparkles, Shapes, Smile, Link2, Upload } from "lucide-react";
+import { Search, X, Shuffle, Sparkles, Shapes, Smile, Link2, Upload, Loader2, Globe } from "lucide-react";
 import { MODERN_LOGOS, MODERN_ICONS } from "../icon-registry";
 import { PageIcon } from "../page-icon";
+import type { RemoteLogoItem } from "@/lib/icon-api";
 
 interface EmojiPickerProps {
   emoji: string;
@@ -188,6 +189,8 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
   const [recentIcons, setRecentIcons] = useState<string[]>([]);
   const [customUrl, setCustomUrl] = useState("");
   const [customError, setCustomError] = useState("");
+  const [remoteLogos, setRemoteLogos] = useState<RemoteLogoItem[]>([]);
+  const [isSearchingApi, setIsSearchingApi] = useState(false);
 
   useEffect(() => {
     try {
@@ -242,6 +245,49 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
   }, []);
 
   const query = searchQuery.trim().toLowerCase();
+
+  // Live Iconify API logo search (debounced, abortable)
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (trimmed.length < 2) {
+      setRemoteLogos([]);
+      setIsSearchingApi(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsSearchingApi(true);
+      try {
+        const res = await fetch(`/api/icons/search?q=${encodeURIComponent(trimmed)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          setRemoteLogos([]);
+          return;
+        }
+        const data = (await res.json()) as { results?: RemoteLogoItem[] };
+        setRemoteLogos(Array.isArray(data.results) ? data.results : []);
+      } catch (err) {
+        if ((err as { name?: string })?.name !== "AbortError") {
+          setRemoteLogos([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsSearchingApi(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [searchQuery]);
+
+  const brandLogos = useMemo(() => MODERN_LOGOS.filter((l) => !l.group || l.group === "brands"), []);
+  const languageLogos = useMemo(() => MODERN_LOGOS.filter((l) => l.group === "languages"), []);
+  const frameworkLogos = useMemo(() => MODERN_LOGOS.filter((l) => l.group === "frameworks"), []);
 
   // Filtered logos
   const filteredLogos = useMemo(() => {
@@ -447,7 +493,11 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
       <div className="max-h-64 overflow-y-auto pr-1 space-y-3 scrollbar-thin">
         {/* UNIFIED CROSS-TAB SEARCH RESULTS */}
         {query ? (
-          filteredLogos.length === 0 && filteredIcons.length === 0 && filteredEmojis.length === 0 ? (
+          filteredLogos.length === 0 &&
+          filteredIcons.length === 0 &&
+          filteredEmojis.length === 0 &&
+          remoteLogos.length === 0 &&
+          !isSearchingApi ? (
             <div className="py-6 text-center text-xs text-muted-foreground">
               No logos, icons, or emojis match &quot;{searchQuery}&quot;
             </div>
@@ -473,6 +523,31 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {(isSearchingApi || remoteLogos.length > 0) && (
+                <div className="space-y-1">
+                  <div className="flex items-center gap-1.5 text-[10px] font-medium text-muted-foreground px-1">
+                    <Globe className="h-3 w-3 text-sky-500" />
+                    <span>Iconify Logo API {remoteLogos.length > 0 ? `(${remoteLogos.length})` : ""}</span>
+                    {isSearchingApi && <Loader2 className="h-2.5 w-2.5 animate-spin ml-auto" />}
+                  </div>
+                  {remoteLogos.length > 0 && (
+                    <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                      {remoteLogos.map((logo) => (
+                        <button
+                          key={logo.id}
+                          type="button"
+                          onClick={() => chooseIcon(logo.url)}
+                          title={`${logo.name} (${logo.prefix})`}
+                          className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                        >
+                          <PageIcon icon={logo.url} className="w-6 h-6" />
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -547,24 +622,69 @@ export function EmojiDropdown({ onSelect, onClose }: EmojiDropdownProps) {
 
             {/* LOGOS TAB */}
             {activeTab === "logos" && (
-              <div className="space-y-1">
-                <div className="text-[10px] font-medium text-muted-foreground px-1 mb-1">
-                  Popular Tech &amp; Developer Logos
+              <div className="space-y-3">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[10px] font-medium text-muted-foreground px-1">
+                    <span>Popular Tech &amp; Brands ({brandLogos.length})</span>
+                    <span className="text-[9px] text-sky-500/80">Search for 200k+ via API</span>
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {brandLogos.map((logo) => (
+                      <button
+                        key={logo.id}
+                        type="button"
+                        onClick={() => chooseIcon(logo.id)}
+                        title={logo.name}
+                        className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                      >
+                        <div className="w-6 h-6 flex items-center justify-center">
+                          {logo.render({ className: "w-full h-full object-contain" })}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
-                  {MODERN_LOGOS.map((logo) => (
-                    <button
-                      key={logo.id}
-                      type="button"
-                      onClick={() => chooseIcon(logo.id)}
-                      title={logo.name}
-                      className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
-                    >
-                      <div className="w-6 h-6 flex items-center justify-center">
-                        {logo.render({ className: "w-full h-full object-contain" })}
-                      </div>
-                    </button>
-                  ))}
+
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-muted-foreground px-1">
+                    Programming Languages ({languageLogos.length})
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {languageLogos.map((logo) => (
+                      <button
+                        key={logo.id}
+                        type="button"
+                        onClick={() => chooseIcon(logo.id)}
+                        title={logo.name}
+                        className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                      >
+                        <div className="w-6 h-6 flex items-center justify-center">
+                          {logo.render({ className: "w-full h-full object-contain" })}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-muted-foreground px-1">
+                    Frameworks, DBs &amp; DevOps ({frameworkLogos.length})
+                  </div>
+                  <div className="grid grid-cols-6 sm:grid-cols-7 gap-1.5">
+                    {frameworkLogos.map((logo) => (
+                      <button
+                        key={logo.id}
+                        type="button"
+                        onClick={() => chooseIcon(logo.id)}
+                        title={logo.name}
+                        className="group relative p-2 rounded-xl hover:bg-accent hover:scale-105 active:scale-95 transition flex flex-col items-center justify-center aspect-square border border-transparent hover:border-border/60 cursor-pointer"
+                      >
+                        <div className="w-6 h-6 flex items-center justify-center">
+                          {logo.render({ className: "w-full h-full object-contain" })}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}

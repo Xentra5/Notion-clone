@@ -50,8 +50,12 @@ export interface ChecklistItem {
   fileName?: string;
   kanbanColumns?: KanbanColumn[];
   // Supercharged block properties
-  mermaidCode?: string;  // Mermaid diagram source or LaTeX math
+  latex?: string;        // Dedicated LaTeX math source (mirrored with mermaidCode for compatibility)
+  mermaidCode?: string;  // Mermaid diagram source (legacy fallback for math)
   whiteboardData?: string; // JSON-serialized WhiteboardBlock DrawCmd[]
+  // Optional nested block tree pointers
+  parent?: string;
+  content?: string[];
 }
 
 export interface KanbanColumn {
@@ -71,6 +75,11 @@ export const DEFAULT_ITEMS: ChecklistItem[] = [];
 
 /** Convert an editor ChecklistItem into the persisted PageBlock API shape. */
 export function checklistItemToPageBlock(item: ChecklistItem) {
+  const mathLatex =
+    item.type === "math"
+      ? (item.latex || item.mermaidCode || item.text || "")
+      : (item.latex ?? "");
+
   return {
     id: item.id,
     type: item.type === "todo" ? "to_do" : item.type === "bullet" ? "bulleted_list_item" : item.type,
@@ -86,8 +95,11 @@ export function checklistItemToPageBlock(item: ChecklistItem) {
       calloutIcon: item.calloutIcon ?? "💡",
       toggleChildren: item.toggleChildren ?? "",
       tableData: item.tableData ?? [],
-      mermaidCode: item.mermaidCode ?? "",
+      latex: mathLatex,
+      mermaidCode: item.type === "math" ? mathLatex : (item.mermaidCode ?? ""),
       whiteboardData: item.whiteboardData ?? "",
     },
+    ...(item.parent ? { parent: item.parent } : {}),
+    ...(Array.isArray(item.content) ? { content: item.content } : {}),
   };
 }

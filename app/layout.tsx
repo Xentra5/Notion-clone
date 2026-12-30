@@ -10,6 +10,7 @@ import {
 import { Toaster } from "sonner";
 import { AuthProvider } from "@/components/auth/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({

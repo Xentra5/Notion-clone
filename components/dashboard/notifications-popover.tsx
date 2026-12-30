@@ -12,7 +12,7 @@ interface NotificationItem {
   actorName: string;
   actorEmail?: string;
   actorAvatar?: string;
-  type: "page_shared" | "comment_added" | "page_edited" | "mention" | "invite_accepted";
+  type: "page_shared" | "comment_added" | "page_edited" | "mention" | "invite_accepted" | "plan_updated";
   title: string;
   message: string;
   pageId: string;
@@ -119,6 +119,8 @@ export function NotificationsPopover({
         return <Sparkles className="h-3.5 w-3.5 text-purple-500" />;
       case "invite_accepted":
         return <HandshakeIcon className="h-3.5 w-3.5 text-teal-500" />;
+      case "plan_updated":
+        return <Sparkles className="h-3.5 w-3.5 text-violet-500" />;
       default:
         return <Bell className="h-3.5 w-3.5 text-foreground/50" />;
     }

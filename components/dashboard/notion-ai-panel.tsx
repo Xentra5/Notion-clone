@@ -22,6 +22,9 @@ import { useSession } from "next-auth/react";
 import { PricingModal } from "./pricing-modal";
 import { AnimatedBotLogo } from "./animated-bot-logo";
 import { cleanAiText } from "@/lib/clean-ai-text";
+import { tokenizeInlineMarkdown } from "@/lib/agent-formatting";
+import { splitBlockMathAndCode } from "@/lib/math-utils";
+import { MathFormula } from "@/components/ui/math-renderer";
 
 interface NotionAiPanelProps {
   isOpen: boolean;
@@ -109,61 +112,68 @@ const AI_SLASH_COMMANDS: SlashCmdItem[] = [
 
 function renderInlineMarkdown(text: string): React.ReactNode {
   if (!text) return text;
-  const parts: React.ReactNode[] = [];
-  const regex = /(\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      parts.push(text.substring(lastIdx, match.index));
+  const tokens = tokenizeInlineMarkdown(text);
+  return tokens.map((token, idx) => {
+    if (token.type === "inline_math") {
+      return (
+        <MathFormula
+          key={idx}
+          latex={token.value}
+          displayMode={false}
+          className="mx-0.5 text-foreground"
+        />
+      );
     }
-    const token = match[0];
-    if (token.startsWith("[") && match[2] && match[3]) {
-      parts.push(
+    if (token.type === "display_math") {
+      return (
+        <MathFormula
+          key={idx}
+          latex={token.value}
+          displayMode={true}
+          className="my-1.5 px-2.5 py-2"
+        />
+      );
+    }
+    if (token.type === "link") {
+      const isExternal = /^https?:\/\//i.test(token.href);
+      return (
         <a
-          key={match.index}
-          href={match[3]}
-          target="_blank"
-          rel="noopener noreferrer"
+          key={idx}
+          href={token.href}
+          target={isExternal ? "_blank" : undefined}
+          rel={isExternal ? "noopener noreferrer" : undefined}
           className="text-primary underline hover:text-primary/80 transition font-medium"
         >
-          {match[2]}
+          {token.label}
         </a>
       );
-    } else if (token.startsWith("**") && token.endsWith("**")) {
-      parts.push(
-        <strong key={match.index} className="font-semibold text-foreground">
-          {token.slice(2, -2)}
+    }
+    if (token.type === "bold") {
+      return (
+        <strong key={idx} className="font-semibold text-foreground">
+          {token.value}
         </strong>
       );
-    } else if (token.startsWith("`") && token.endsWith("`")) {
-      parts.push(
+    }
+    if (token.type === "code") {
+      return (
         <code
-          key={match.index}
+          key={idx}
           className="px-1 py-0.5 rounded bg-muted font-mono text-[11px] text-foreground border border-border/40"
         >
-          {token.slice(1, -1)}
+          {token.value}
         </code>
       );
-    } else if (token.startsWith("*") && token.endsWith("*")) {
-      parts.push(
-        <em key={match.index} className="italic text-foreground/90">
-          {token.slice(1, -1)}
+    }
+    if (token.type === "italic") {
+      return (
+        <em key={idx} className="italic text-foreground/90">
+          {token.value}
         </em>
       );
     }
-    if (match.index === regex.lastIndex) {
-      regex.lastIndex++;
-    }
-    lastIdx = regex.lastIndex;
-  }
-
-  if (lastIdx < text.length) {
-    parts.push(text.substring(lastIdx));
-  }
-
-  return parts.length > 0 ? parts : text;
+    return token.value;
+  });
 }
 
 function RenderMarkdownContent({ text }: { text: string }) {
@@ -306,16 +316,16 @@ function ChatMessageText({
   const cleanText = cleanAiText(text);
   if (!cleanText) return null;
 
-  const rawBlocks = cleanText.split("```");
-  const parts: { type: "text" | "code"; content: string; lang?: string }[] = [];
+  const rawBlocks = splitBlockMathAndCode(cleanText);
+  const parts: { type: "text" | "code" | "display_math"; content: string; lang?: string }[] = [];
 
-  for (let i = 0; i < rawBlocks.length; i++) {
-    const raw = rawBlocks[i];
-    if (i % 2 === 0) {
-      if (raw) {
-        parts.push({ type: "text", content: raw });
-      }
-    } else {
+  for (const seg of rawBlocks) {
+    if (seg.type === "display_math") {
+      parts.push({ type: "display_math", content: seg.value });
+      continue;
+    }
+    if (seg.type === "code") {
+      const raw = seg.value.slice(3, -3);
       const firstLineEnd = raw.search(/[\r\n]/);
       let lang = "code";
       let codeContent = raw;
@@ -327,6 +337,10 @@ function ChatMessageText({
         }
       }
       parts.push({ type: "code", lang, content: codeContent.trim() });
+      continue;
+    }
+    if (seg.value) {
+      parts.push({ type: "text", content: seg.value });
     }
   }
 
@@ -353,6 +367,31 @@ function ChatMessageText({
   return (
     <div className="space-y-2.5">
       {parts.map((p, idx) => {
+        if (p.type === "display_math") {
+          return (
+            <div key={idx} className="group/math-card space-y-1">
+              <MathFormula latex={p.content} displayMode={true} className="my-1 px-3 py-2.5" />
+              {onInsert && (
+                <div className="flex justify-end gap-1.5 opacity-80 hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(`$$${p.content}$$`, idx)}
+                    className="px-2 py-0.5 rounded bg-foreground/5 hover:bg-foreground/10 text-muted-foreground hover:text-foreground transition text-[10px] font-medium cursor-pointer"
+                  >
+                    {copiedIdx === idx ? "✓ Copied" : "Copy LaTeX"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleInsert(`$$${p.content}$$`, "math", idx)}
+                    className="px-2 py-0.5 rounded bg-primary/10 hover:bg-primary/20 text-primary text-[10px] font-semibold transition cursor-pointer"
+                  >
+                    {insertedIdx === idx ? "✓ Added!" : "+ Insert Equation"}
+                  </button>
+                </div>
+              )}
+            </div>
+          );
+        }
         if (p.type === "text") {
           return <RenderMarkdownContent key={idx} text={p.content} />;
         }

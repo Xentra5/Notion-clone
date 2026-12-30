@@ -39,6 +39,7 @@ const NotificationSchema = new Schema(
         "page_edited",
         "mention",
         "invite_accepted",
+        "plan_updated",
       ],
       required: true,
     },
@@ -88,7 +89,8 @@ export type NotificationType =
   | "comment_added"
   | "page_edited"
   | "mention"
-  | "invite_accepted";
+  | "invite_accepted"
+  | "plan_updated";
 
 export interface NotificationDoc {
   _id: string;

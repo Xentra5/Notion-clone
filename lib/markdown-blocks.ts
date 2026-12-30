@@ -51,6 +51,21 @@ export function parseMarkdownToBlocks(
       },
     ];
   }
+  if (defaultType === "math") {
+    const expr = cleaned
+      .replace(/^\$\$([\s\S]*)\$\$$/, "$1")
+      .replace(/^\\\[([\s\S]*)\\\]$/, "$1")
+      .trim();
+    return [
+      {
+        id: generateBlockId("math"),
+        type: "math",
+        text: expr,
+        latex: expr,
+        mermaidCode: expr,
+      },
+    ];
+  }
 
   const lines = cleaned.split(/\r?\n/);
   const blocks: ChecklistItem[] = [];
@@ -58,6 +73,9 @@ export function parseMarkdownToBlocks(
   let inCodeBlock = false;
   let codeBuffer: string[] = [];
   let codeLang = "javascript";
+  let inMathBlock = false;
+  let mathDelimiter: "$$" | "\\]" = "$$";
+  let mathBuffer: string[] = [];
   let paragraphBuffer: string[] = [];
 
   const flushParagraph = () => {
@@ -103,6 +121,91 @@ export function parseMarkdownToBlocks(
 
     if (inCodeBlock) {
       codeBuffer.push(rawLine);
+      continue;
+    }
+
+    // ── Display Math Block detection ($$...$$ or \[...\]) ────────────────────
+    if (inMathBlock) {
+      const closeToken = mathDelimiter;
+      if (trimmed === closeToken) {
+        const expr = mathBuffer.join("\n").trim();
+        if (expr) {
+          blocks.push({
+            id: generateBlockId("math"),
+            type: "math",
+            text: expr,
+            latex: expr,
+            mermaidCode: expr,
+          });
+        }
+        mathBuffer = [];
+        inMathBlock = false;
+        continue;
+      }
+      if (trimmed.endsWith(closeToken)) {
+        const before = trimmed.slice(0, -closeToken.length).trim();
+        if (before) mathBuffer.push(before);
+        const expr = mathBuffer.join("\n").trim();
+        if (expr) {
+          blocks.push({
+            id: generateBlockId("math"),
+            type: "math",
+            text: expr,
+            latex: expr,
+            mermaidCode: expr,
+          });
+        }
+        mathBuffer = [];
+        inMathBlock = false;
+        continue;
+      }
+      mathBuffer.push(rawLine);
+      continue;
+    }
+
+    // Single-line display math: $$expr$$ or \[expr\]
+    const singleDollarMath = /^\$\$(.+?)\$\$$/.exec(trimmed);
+    if (singleDollarMath && singleDollarMath[1].trim()) {
+      flushParagraph();
+      const expr = singleDollarMath[1].trim();
+      blocks.push({
+        id: generateBlockId("math"),
+        type: "math",
+        text: expr,
+        latex: expr,
+        mermaidCode: expr,
+      });
+      continue;
+    }
+    const singleBracketMath = /^\\\[(.+?)\\\]$/.exec(trimmed);
+    if (singleBracketMath && singleBracketMath[1].trim()) {
+      flushParagraph();
+      const expr = singleBracketMath[1].trim();
+      blocks.push({
+        id: generateBlockId("math"),
+        type: "math",
+        text: expr,
+        latex: expr,
+        mermaidCode: expr,
+      });
+      continue;
+    }
+
+    // Multi-line display math start: $$ or \[
+    if (trimmed === "$$" || (trimmed.startsWith("$$") && !trimmed.slice(2).includes("$$"))) {
+      flushParagraph();
+      inMathBlock = true;
+      mathDelimiter = "$$";
+      const firstPart = trimmed.slice(2).trim();
+      mathBuffer = firstPart ? [firstPart] : [];
+      continue;
+    }
+    if (trimmed === "\\[" || (trimmed.startsWith("\\[") && !trimmed.slice(2).includes("\\]"))) {
+      flushParagraph();
+      inMathBlock = true;
+      mathDelimiter = "\\]";
+      const firstPart = trimmed.slice(2).trim();
+      mathBuffer = firstPart ? [firstPart] : [];
       continue;
     }
 
@@ -280,7 +383,7 @@ export function parseMarkdownToBlocks(
     paragraphBuffer.push(trimmed);
   }
 
-  // Flush any remaining code block or paragraph buffer
+  // Flush any remaining code block, math block, or paragraph buffer
   if (inCodeBlock && codeBuffer.length > 0) {
     blocks.push({
       id: generateBlockId("code"),
@@ -288,6 +391,18 @@ export function parseMarkdownToBlocks(
       text: codeBuffer.join("\n"),
       codeLanguage: codeLang || "javascript",
     });
+  }
+  if (inMathBlock && mathBuffer.length > 0) {
+    const expr = mathBuffer.join("\n").trim();
+    if (expr) {
+      blocks.push({
+        id: generateBlockId("math"),
+        type: "math",
+        text: expr,
+        latex: expr,
+        mermaidCode: expr,
+      });
+    }
   }
   flushParagraph();
 

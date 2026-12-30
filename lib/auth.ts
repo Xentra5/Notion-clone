@@ -133,7 +133,9 @@ export const authOptions: NextAuthOptions = {
           : 0;
       }
 
-      if (trigger === "update" || !token.plan || token.aiUsageCount === undefined) {
+      // OAuth provider users do not include the app's plan in their profile.
+      // Always hydrate from MongoDB when a user signs in so Pro is not reset to free.
+      if (user || trigger === "update" || !token.plan || token.aiUsageCount === undefined) {
         if (session?.name) token.name = session.name;
         if (token.email) {
           try {

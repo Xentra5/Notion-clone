@@ -5,20 +5,33 @@ import { workspaceStore } from "@/store/workspace-store";
 
 interface UseAutosaveOptions {
   pageId: string | undefined;
+  initialVersion?: number;
   onStatusChange: (status: "saved" | "saving" | "idle" | "error") => void;
+  onConflict?: (info: { currentVersion: number; message: string }) => void;
   delayMs?: number;
 }
 
-/** Debounced, serialized page saving. The newest snapshot always wins. */
-export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutosaveOptions) {
+/** Debounced, serialized page saving with optimistic version conflict protection. */
+export function useAutosave({
+  pageId,
+  initialVersion = 1,
+  onStatusChange,
+  onConflict,
+  delayMs = 2000,
+}: UseAutosaveOptions) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestRef = useRef<{ title: string; blocks: ChecklistItem[] } | null>(null);
   const savingRef = useRef(false);
   const mountedRef = useRef(true);
+  const expectedVersionRef = useRef<number>(initialVersion);
   // Track whether the USER has actually made a change since the editor mounted.
   // This prevents the autosave effect from saving on first render / remount.
   const hasUserChangedRef = useRef(false);
+
+  useEffect(() => {
+    expectedVersionRef.current = initialVersion;
+  }, [pageId, initialVersion]);
 
   const flush = useCallback(async () => {
     if (!pageId || savingRef.current) return;
@@ -47,10 +60,14 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
 
         try {
           const persistedBlocks = snap.blocks.map(checklistItemToPageBlock);
-          await updatePage(pageId, {
+          const updatedPage = await updatePage(pageId, {
             title: snap.title,
             blocks: persistedBlocks as never,
+            expectedVersion: expectedVersionRef.current,
           });
+          if (typeof updatedPage?.version === "number" && updatedPage.version >= 1) {
+            expectedVersionRef.current = updatedPage.version;
+          }
           // Notify the store so TopBar title, blocks, and timestamp stay in sync
           workspaceStore.getState().setActivePage({
             title: snap.title,
@@ -59,6 +76,18 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
           });
           workspaceStore.getState().refreshPages();
         } catch (error) {
+          const errObj = error as { code?: string; status?: number; currentVersion?: number; message?: string };
+          if (errObj?.code === "VERSION_CONFLICT" || errObj?.status === 409) {
+            // Do NOT keep retrying and overwriting newer remote edits.
+            latestRef.current = null;
+            onConflict?.({
+              currentVersion: errObj.currentVersion ?? expectedVersionRef.current + 1,
+              message:
+                errObj.message ||
+                "This page was updated in another tab or session. Reload to avoid overwriting newer changes.",
+            });
+            throw error;
+          }
           if (!latestRef.current) latestRef.current = snap;
           throw error;
         }
@@ -77,7 +106,7 @@ export function useAutosave({ pageId, onStatusChange, delayMs = 2000 }: UseAutos
     } finally {
       savingRef.current = false;
     }
-  }, [pageId, onStatusChange]);
+  }, [pageId, onStatusChange, onConflict]);
 
   const scheduleAutosave = useCallback((title: string, blocks: ChecklistItem[]) => {
     if (!hasUserChangedRef.current) return; // Never schedule until user has made a change

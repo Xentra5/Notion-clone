@@ -3,6 +3,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
 import { connectToDatabase } from "@/lib/mongodb";
 import Page, { removeLegacyTitleIndex, resolveAncestors } from "@/lib/models/page";
+import User from "@/lib/models/user";
+import {
+  normalizeBlockTree,
+  sanitizeBlockProperties,
+  sanitizePageIcon,
+  validateBlocksPayloadSize,
+} from "@/lib/page-schema-utils";
 import { serverCache } from "@/lib/cache";
 import { ragQueue } from "@/lib/rag-queue";
 
@@ -26,7 +33,7 @@ export async function GET(request: NextRequest) {
       userId: userEmail,
       $or: [{ deletedAt: { $exists: false } }, { deletedAt: null }],
     })
-      .select("_id userId title icon font coverImage category parentPageId isAiMeetingNote isStarred permission workspaceMeta createdAt updatedAt deletedAt")
+      .select("_id userId ownerUserId title icon font coverImage category parentPageId isAiMeetingNote isStarred permission workspaceMeta version createdAt updatedAt deletedAt")
       .sort({ updatedAt: -1 })
       .lean();
 
@@ -102,17 +109,34 @@ export async function POST(request: NextRequest) {
       if (!properties || typeof properties !== "object" || Array.isArray(properties)) {
         return NextResponse.json({ error: `Invalid block properties at index ${index}` }, { status: 400 });
       }
+      const blockType = typeof candidate.type === "string" && candidate.type.trim() ? candidate.type.trim().slice(0, 64) : "paragraph";
       pageBlocks.push({
-        id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id : crypto.randomUUID(),
-        type: typeof candidate.type === "string" && candidate.type.trim() ? candidate.type : "paragraph",
-        properties: properties as Record<string, unknown>,
-        ...(Array.isArray(candidate.content) ? { content: candidate.content.filter((item): item is string => typeof item === "string") } : {}),
-        ...(typeof candidate.parent === "string" ? { parent: candidate.parent } : {}),
+        id: typeof candidate.id === "string" && candidate.id.trim() ? candidate.id.trim().slice(0, 128) : crypto.randomUUID(),
+        type: blockType,
+        properties: sanitizeBlockProperties(properties as Record<string, unknown>, blockType),
+        ...(Array.isArray(candidate.content) ? { content: candidate.content.filter((item): item is string => typeof item === "string").slice(0, 500) } : {}),
+        ...(typeof candidate.parent === "string" ? { parent: candidate.parent.slice(0, 128) } : {}),
       });
+    }
+
+    const treeBlocks = normalizeBlockTree(pageBlocks);
+    if (!validateBlocksPayloadSize(treeBlocks).ok) {
+      return NextResponse.json({ error: "Page content exceeds safe 12 MB document limit" }, { status: 413 });
+    }
+
+    let safeIcon = "📄";
+    if (icon !== undefined) {
+      const sanitized = sanitizePageIcon(icon);
+      if (!sanitized) {
+        return NextResponse.json({ error: "Invalid page icon format or size (max 256 KB raster image)" }, { status: 400 });
+      }
+      safeIcon = sanitized;
     }
 
     await connectToDatabase();
     await removeLegacyTitleIndex();
+
+    const ownerDoc = (await User.findOne({ email: userEmail }).select("_id").lean()) as { _id: mongoose.Types.ObjectId } | null;
 
     if (parentId) {
       const parentExists = await Page.findOne({ _id: parentId, userId: userEmail })
@@ -128,10 +152,11 @@ export async function POST(request: NextRequest) {
 
     const page = await Page.create({
       userId: userEmail,
+      ownerUserId: ownerDoc?._id ?? null,
       title: pageTitle,
-      icon: typeof icon === "string" && icon.trim() ? icon : "📄",
+      icon: safeIcon,
       font: font === "serif" || font === "mono" || font === "readable" ? font : "sans",
-      coverImage: typeof coverImage === "string" ? coverImage : "",
+      coverImage: typeof coverImage === "string" ? coverImage.slice(0, 2048) : "",
       category: pageCategory,
       parentPageId: parentId,
       ancestors,
@@ -139,7 +164,8 @@ export async function POST(request: NextRequest) {
       isStarred: Boolean(isStarred),
       permission: permission === "Workspace" || permission === "Public" ? permission : "Private",
       ...(workspaceMeta ? { workspaceMeta } : {}),
-      blocks: pageBlocks,
+      blocks: treeBlocks,
+      version: 1,
     });
 
     // Asynchronous, resilient background indexing to RAG microservice
@@ -147,7 +173,7 @@ export async function POST(request: NextRequest) {
       workspaceId: userEmail,
       pageId: page._id.toString(),
       title: page.title,
-      blocks: pageBlocks.map((b) => ({
+      blocks: treeBlocks.map((b) => ({
         id: b.id,
         type: b.type,
         text: typeof b.properties?.text === "string" ? b.properties.text : "",

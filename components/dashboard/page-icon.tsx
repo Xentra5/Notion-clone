@@ -32,8 +32,13 @@ export function PageIcon({
     currentIcon.startsWith("https://") ||
     currentIcon.startsWith("data:image/")
   ) {
+    const isSimpleIcon = currentIcon.includes("api.iconify.design/simple-icons/");
     return (
-      <span className={`inline-flex items-center justify-center shrink-0 overflow-hidden ${className}`}>
+      <span
+        className={`inline-flex items-center justify-center shrink-0 overflow-hidden ${
+          isSimpleIcon ? "rounded-md bg-white/95 p-0.5 border border-black/10" : ""
+        } ${className}`}
+      >
         <img src={currentIcon} alt="Page icon" className="w-full h-full object-contain" />
       </span>
     );

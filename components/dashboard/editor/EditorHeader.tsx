@@ -21,6 +21,7 @@ export interface EditorHeaderProps {
   onTitleBlur: () => void;
   onTitleKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   saveStatus: "saved" | "saving" | "idle" | "error";
+  hasPageId?: boolean;
   blockCount: number;
   wordCount?: number;
   readingMinutes?: number;
@@ -35,14 +36,16 @@ export interface EditorHeaderProps {
 export function EditorHeader({
   pageEmoji, showEmojiPicker, coverUrl, currentTitle, titleRef,
   onEmojiClick, onEmojiSelect, onEmojiClose, onAddCover, onAddSubPage,
-  onTitleChange, onTitleBlur, onTitleKeyDown, saveStatus, blockCount,
+  onTitleChange, onTitleBlur, onTitleKeyDown, saveStatus, hasPageId = true, blockCount,
   wordCount = 0, readingMinutes = 0, headings = [], onJumpToHeading,
   isGhostwriterEnabled, onToggleGhostwriter, pageFont = "sans", onFontChange,
 }: EditorHeaderProps) {
   const [showOutline, setShowOutline] = useState(false);
   const [showFontMenu, setShowFontMenu] = useState(false);
   const activeFont = PAGE_FONTS.find((f) => f.id === pageFont) ?? PAGE_FONTS[0];
-  const status = saveStatus === "saving"
+  const status = !hasPageId
+    ? { label: "Not saved (no page)", icon: <CircleAlert className="h-3 w-3" />, className: "text-amber-500" }
+    : saveStatus === "saving"
     ? { label: "Saving changes", icon: <Cloud className="h-3 w-3 animate-pulse" />, className: "text-muted-foreground" }
     : saveStatus === "saved"
       ? { label: "Saved", icon: <Check className="h-3 w-3" />, className: "text-emerald-600 dark:text-emerald-400" }

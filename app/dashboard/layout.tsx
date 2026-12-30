@@ -12,6 +12,7 @@ import { WorkspaceSkeleton } from "@/components/ui/skeleton";
 import { deletePage, getPage } from "@/lib/actions/pages";
 import { UtilityPage } from "@/components/dashboard/utility-page";
 import { FloatingHelpButton } from "@/components/dashboard/floating-help-button";
+import { ProAccessWelcome } from "@/components/dashboard/pro-access-welcome";
 import { useWorkspaceStore } from "@/store/workspace-store";
 
 // Lazy-load heavy modals on demand to eliminate initial workspace bundle bloat
@@ -202,6 +203,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         description="This page will be moved to your Trash. You can restore it anytime."
         confirmText="Delete"
       />
+      <ProAccessWelcome />
     </div>
   );
 }

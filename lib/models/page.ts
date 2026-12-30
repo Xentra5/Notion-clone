@@ -21,6 +21,7 @@ const BlockSchema = new Schema(
       toggleChildren: { type: String, default: "" },
       calloutIcon: { type: String, default: "" },
       tableData: { type: Schema.Types.Mixed, default: [] },
+      latex: { type: String, default: "" },
       mermaidCode: { type: String, default: "" },
       whiteboardData: { type: String, default: "" },
     },
@@ -33,6 +34,7 @@ const BlockSchema = new Schema(
 const PageSchema = new Schema(
   {
     userId: { type: String, required: true, index: true },
+    ownerUserId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
     title: { type: String, required: true, default: "Untitled" },
     icon: { type: String, default: "📄" },
     font: {
@@ -81,6 +83,7 @@ const PageSchema = new Schema(
       },
     },
     blocks: [BlockSchema],
+    version: { type: Number, default: 1 },
     deletedAt: { type: Date, default: null },
   },
   { timestamps: true }
@@ -89,6 +92,7 @@ const PageSchema = new Schema(
 
 // Performance Indexes
 PageSchema.index({ userId: 1, deletedAt: 1, updatedAt: -1 });
+PageSchema.index({ ownerUserId: 1, deletedAt: 1, updatedAt: -1 });
 PageSchema.index({ parentPageId: 1, userId: 1, deletedAt: 1 });
 PageSchema.index({ userId: 1, isStarred: 1, deletedAt: 1 });
 PageSchema.index({ userId: 1, category: 1, deletedAt: 1, updatedAt: -1 });
