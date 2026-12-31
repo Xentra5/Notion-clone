@@ -1,44 +1,46 @@
-import { withAuth } from "next-auth/middleware";
-import { NextResponse } from "next/server";
+import { getToken } from "next-auth/jwt";
+import { NextRequest, NextResponse } from "next/server";
 
-// Next.js 16: file must be named proxy.ts and export a named `proxy` function.
-// withAuth wraps our logic; the outer function is the proxy entry point.
-export default withAuth(
-  function proxy(req) {
-    const token = req.nextauth.token;
-    const { pathname } = req.nextUrl;
-
-    // If user is already logged in and tries to access login or signup, redirect to /dashboard
-    if (token && (pathname === "/login" || pathname === "/signup")) {
-      return NextResponse.redirect(new URL("/dashboard", req.url));
+export async function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  const dashboard = pathname === "/dashboard" || pathname.startsWith("/dashboard/");
+  const authPage = pathname === "/login" || pathname === "/signup";
+  if (dashboard || authPage) {
+    const token = await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET });
+    if (dashboard && !token) {
+      const login = new URL("/login", request.url);
+      login.searchParams.set("callbackUrl", pathname + search);
+      return NextResponse.redirect(login);
     }
-
-    const res = NextResponse.next();
-    res.headers.set("X-Frame-Options", "DENY");
-    res.headers.set("X-Content-Type-Options", "nosniff");
-    res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-    return res;
-  },
-  {
-    pages: {
-      signIn: "/login",
-    },
-    callbacks: {
-      authorized: ({ token, req }) => {
-        const { pathname } = req.nextUrl;
-
-        // Require authentication for /dashboard routes
-        if (pathname.startsWith("/dashboard")) {
-          return !!token;
-        }
-
-        // Allow public access to all other routes
-        return true;
-      },
-    },
+    if (authPage && token) return NextResponse.redirect(new URL("/dashboard", request.url));
   }
-);
+
+  const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
+  const scripts = "script-src 'self' 'nonce-" + nonce + "'" +
+    (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "");
+  const policy = [
+    "default-src 'self'",
+    scripts + " https://apis.google.com https://checkout.razorpay.com https://cdn.jsdelivr.net",
+    "frame-ancestors 'none'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net",
+    "font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net",
+    "img-src 'self' data: blob: https://images.unsplash.com https://www.google.com https://lh3.googleusercontent.com https://avatars.githubusercontent.com https://api.iconify.design https://cdn.jsdelivr.net",
+    "connect-src 'self' https://generativelanguage.googleapis.com https://api.unsplash.com https://api.razorpay.com https://lumberjack.razorpay.com https://cdn.jsdelivr.net https://api.iconify.design",
+    "frame-src 'self' https://www.figma.com https://www.youtube.com https://codepen.io https://codesandbox.io https://docs.google.com https://www.google.com https://www.loom.com https://airtable.com https://typeform.com https://excalidraw.com https://player.vimeo.com https://api.razorpay.com https://checkout.razorpay.com",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+  ].join("; ");
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", policy);
+  response.headers.set("Content-Security-Policy-Report-Only", scripts + " 'strict-dynamic'");
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
+}
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/login", "/signup"],
+  matcher: ["/((?!api/|_next/|favicon.ico|.*[.]svg$).*)"],
 };

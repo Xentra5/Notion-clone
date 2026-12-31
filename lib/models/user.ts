@@ -14,6 +14,9 @@ const UserSchema = new Schema(
       trim: true,
       lowercase: true,
     },
+    emailVerifiedAt: Date,
+    verificationDigest: { type: String, select: false },
+    verificationExpires: { type: Date, select: false },
     password: {
       type: String,
       required: false,

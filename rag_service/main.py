@@ -1282,7 +1282,7 @@ Rules:
 
 class AgentRequest(BaseModel):
     message: str
-    sessionToken: Optional[str] = ""          # forwarded session cookie value from Next.js (optional)
+    agentGrant: str
     nextjsBaseUrl: str                        # e.g. http://localhost:3000
     workspaceId: str                          # user email used as workspace id
     geminiApiKey: Optional[str] = None
@@ -1304,27 +1304,6 @@ class AgentResponse(BaseModel):
     action: Optional[str] = None
     blockType: Optional[str] = None
     content: Optional[str] = None
-
-
-def _make_nextjs_headers(session_token: Optional[str] = "", workspace_id: str = "") -> dict:
-    """Build headers with the session cookie so Next.js API routes authenticate the agent."""
-    headers = {
-        "Content-Type": "application/json",
-    }
-    if session_token:
-        if ";" in session_token or "=" in session_token:
-            cookie_val = session_token
-        else:
-            cookie_val = (
-                f"next-auth.session-token={session_token}; "
-                f"__Secure-next-auth.session-token={session_token}"
-            )
-        headers["Cookie"] = cookie_val
-    if _RAG_INTERNAL_SECRET:
-        headers["X-Rag-Internal-Secret"] = _RAG_INTERNAL_SECRET
-    if workspace_id:
-        headers["X-Workspace-Id"] = workspace_id
-    return headers
 
 
 def _markdown_to_blocks(content: str) -> list:
@@ -1583,7 +1562,7 @@ def _markdown_to_blocks(content: str) -> list:
     return blocks
 
 
-def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId: str, tool_calls_log: list, tool_permissions: Optional[dict] = None):
+def _build_agent_tools(base_url: str, agent_grant: str, workspaceId: str, tool_calls_log: list, tool_permissions: Optional[dict] = None):
     """
     Returns a list of LangChain @tool functions that make authenticated HTTP calls
     back to the Next.js API routes.
@@ -1591,7 +1570,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
     req_lib = _get_http_session()
     from langchain.tools import tool
 
-    headers = _make_nextjs_headers(session_token, workspaceId)
+    headers = {"Content-Type": "application/json", "X-Agent-Grant": agent_grant}
     permissions = tool_permissions or {}
 
     def _permission_denial(tool_name: str, permission_key: str) -> Optional[str]:
@@ -1634,7 +1613,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
         }
         input_summary = f"{title} ({date}{(' ' + start_time) if start_time else ''})"
         try:
-            r = req_lib.post(f"{base_url}/api/calendar", json=payload, headers=headers, timeout=10)
+            r = req_lib.post(f"{base_url}/api/calendar", json=payload, headers=headers, allow_redirects=False, timeout=10)
             if r.status_code in (200, 201):
                 event = r.json().get("event", {})
                 eid = event.get("_id", "")
@@ -1689,7 +1668,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
 
         input_summary = f"{safe_event_id} ({', '.join(payload.keys()) or 'no fields'})"
         try:
-            r = req_lib.patch(f"{base_url}/api/calendar/{safe_event_id}", json=payload, headers=headers, timeout=10)
+            r = req_lib.patch(f"{base_url}/api/calendar/{safe_event_id}", json=payload, headers=headers, allow_redirects=False, timeout=10)
             if r.status_code == 200:
                 event = r.json().get("event", {})
                 result = f"✅ Calendar event updated: '{event.get('title', 'Event')}' on {event.get('date', '')} at {event.get('startTime', '')}"
@@ -1720,7 +1699,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             tool_calls_log.append({"tool": "delete_calendar_event", "input": str(event_id), "output": "Invalid event_id format."})
             return "Invalid event_id format."
         try:
-            r = req_lib.delete(f"{base_url}/api/calendar/{safe_event_id}", headers=headers, timeout=10)
+            r = req_lib.delete(f"{base_url}/api/calendar/{safe_event_id}", headers=headers, allow_redirects=False, timeout=10)
             if r.status_code == 200:
                 result = f"🗑️ Calendar event (ID: {event_id}) successfully deleted."
                 tool_calls_log.append({"tool": "delete_calendar_event", "input": event_id, "output": result})
@@ -1743,7 +1722,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             A formatted list of upcoming calendar events with IDs, dates, and times.
         """
         try:
-            r = req_lib.get(f"{base_url}/api/calendar", headers=headers, timeout=10)
+            r = req_lib.get(f"{base_url}/api/calendar", headers=headers, allow_redirects=False, timeout=10)
             if r.status_code == 200:
                 events = r.json().get("events", [])[:limit]
                 if not events:
@@ -1802,7 +1781,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             "blocks": blocks,
         }
         try:
-            r = req_lib.post(f"{base_url}/api/pages", json=payload, headers=headers, timeout=10)
+            r = req_lib.post(f"{base_url}/api/pages", json=payload, headers=headers, allow_redirects=False, timeout=10)
             if r.status_code in (200, 201):
                 page = r.json().get("page", {})
                 page_id = page.get("_id", "")
@@ -1836,7 +1815,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             tool_calls_log.append({"tool": "update_page", "input": safe_page_id, "output": "Invalid page_id format (expected 24-character hex MongoDB ID)."})
             return "Invalid page_id format (expected 24-character hex MongoDB ID)."
         try:
-            get_res = req_lib.get(f"{base_url}/api/pages/{safe_page_id}", headers=headers, timeout=10)
+            get_res = req_lib.get(f"{base_url}/api/pages/{safe_page_id}", headers=headers, allow_redirects=False, timeout=10)
             if get_res.status_code != 200:
                 err = _extract_http_error(get_res)
                 tool_calls_log.append({"tool": "update_page", "input": page_id, "output": f"Error: {err}"})
@@ -1861,7 +1840,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
                 "title": current_title,
                 "blocks": new_blocks,
             }
-            r = req_lib.patch(f"{base_url}/api/pages/{safe_page_id}", json=patch_payload, headers=headers, timeout=10)
+            r = req_lib.patch(f"{base_url}/api/pages/{safe_page_id}", json=patch_payload, headers=headers, allow_redirects=False, timeout=10)
             if r.status_code == 200:
                 result = f"✅ Page '{current_title}' (ID: {page_id}) updated with new content."
                 tool_calls_log.append({"tool": "update_page", "input": f"{page_id} - {title}" if title else page_id, "output": result})
@@ -1884,7 +1863,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             A formatted list of workspace pages with IDs.
         """
         try:
-            r = req_lib.get(f"{base_url}/api/pages", headers=headers, timeout=10)
+            r = req_lib.get(f"{base_url}/api/pages", headers=headers, allow_redirects=False, timeout=10)
             if r.status_code == 200:
                 pages = r.json().get("pages", [])[:limit]
                 if not pages:
@@ -1950,7 +1929,7 @@ def _build_agent_tools(base_url: str, session_token: Optional[str], workspaceId:
             if not allowed:
                 return safe_refusal or "Cannot save restricted memory content."
             payload = {"content": sanitize_untrusted_text(fact, 2000), "category": category, "source": "agent_tool"}
-            r = req_lib.post(f"{base_url}/api/ai/agent/memory", json=payload, headers=headers, timeout=10)
+            r = req_lib.post(f"{base_url}/api/ai/agent/memory", json=payload, headers=headers, allow_redirects=False, timeout=10)
             if r.status_code in (200, 201):
                 result = f"🧠 Stored in long-term memory: '{fact}'"
                 tool_calls_log.append({"tool": "remember_fact", "input": fact, "output": result})
@@ -2045,7 +2024,7 @@ def run_agent(req: AgentRequest, x_workspace_id: Optional[str] = Header(None, al
 
         # Build authenticated LangChain tools with SSRF-locked Next.js base URL
         trusted_base_url = _resolve_trusted_nextjs_url(req.nextjsBaseUrl)
-        tools = _build_agent_tools(trusted_base_url, req.sessionToken, req.workspaceId, tool_calls_log, req.toolPermissions)
+        tools = _build_agent_tools(trusted_base_url, req.agentGrant, req.workspaceId, tool_calls_log, req.toolPermissions)
         tools_map = {t.name: t for t in tools}
 
         agent_models = _get_gemini_models()

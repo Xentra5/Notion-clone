@@ -1,5 +1,7 @@
 "use client";
 
+import { VerifyEmail } from "@/components/auth/verify-email";
+
 import { useState, useEffect, useCallback } from "react";
 import { X, Globe, Copy, Check, Trash2, Users, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
@@ -36,6 +38,7 @@ export function ShareModal({
   pageId,
   activeTitle,
 }: ShareModalProps) {
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [emailInput, setEmailInput] = useState("");
   const [roleInput, setRoleInput] = useState<CollaboratorRole>("edit");
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
@@ -101,6 +104,7 @@ export function ShareModal({
       const data = await res.json();
 
       if (!res.ok) {
+        if (data.error === "verification_required") return setNeedsVerification(true);
         toast.error(data.error ?? "Failed to invite collaborator");
         return;
       }
@@ -160,7 +164,11 @@ export function ShareModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isPublic: nextState }),
       });
-      if (!res.ok) throw new Error("Failed to update sharing settings");
+      if (!res.ok) {
+        setIsPublic(!nextState);
+        if ((await res.json()).error === "verification_required") return setNeedsVerification(true);
+        throw new Error("Failed to update sharing settings");
+      }
       workspaceStore.getState().setActivePage({ permission: nextState ? "Public" : "Private" });
       toast.success(nextState ? "Public link enabled" : "Public link disabled");
     } catch {
@@ -203,6 +211,10 @@ export function ShareModal({
 
         {/* Body */}
         <div className="p-5 space-y-5 text-xs">
+          {needsVerification && <VerifyEmail onVerified={() => {
+            setNeedsVerification(false);
+            toast.success("Verified. Retry sharing to confirm.");
+          }} />}
           {/* Email Invite Row */}
           <div>
             <label className="block text-[11px] font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">

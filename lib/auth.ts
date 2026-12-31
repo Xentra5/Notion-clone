@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto"
+import { checkKeyLimit } from "@/lib/ratelimit"
 import { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
 import GithubProvider from 'next-auth/providers/github'
@@ -36,9 +38,13 @@ export const authOptions: NextAuthOptions = {
           throw new Error('Please enter an email and password');
         }
 
+        const email = credentials.email.trim().toLowerCase();
+        const account = createHash("sha256").update(email).digest("hex");
+        const limit = await checkKeyLimit("login-account:" + account, { limit: 10, windowMs: 300_000 });
+        if (!limit.success) throw new Error("TooManyRequests");
         await connectToDatabase();
 
-        const user = await User.findOne({ email: credentials.email.trim().toLowerCase() })
+        const user = await User.findOne({ email })
           .select("_id name email image password plan aiUsageCount")
           .lean();
         if (!user || !user.password) {

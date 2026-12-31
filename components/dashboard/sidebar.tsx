@@ -1,5 +1,6 @@
 "use client";
 
+import { VerifyEmail } from "@/components/auth/verify-email";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useSession, signOut } from "next-auth/react";
 import { useRouter, usePathname } from "next/navigation";
@@ -301,6 +302,7 @@ export function Sidebar({ activePage }: SidebarProps) {
   const newMenuRef = useRef<HTMLDivElement>(null);
   const [showPricing, setShowPricing] = useState(false);
   const [pages, setPages] = useState<Page[]>([]);
+  const [needsVerification, setNeedsVerification] = useState(false);
   const [sharedPages, setSharedPages] = useState<Array<{
     _id: string; title: string; icon: string;
     sharedBy: string; sharedByEmail: string; myRole: string;
@@ -363,6 +365,7 @@ export function Sidebar({ activePage }: SidebarProps) {
       const res = await fetch("/api/pages/shared");
       if (!res.ok) throw new Error(`Failed to load shared pages (${res.status})`);
       const data = await res.json();
+      setNeedsVerification(Boolean(data.needsVerification));
       setSharedPages(data.pages ?? []);
       setHasLoadedSharedPages(true);
     } catch (error) {
@@ -1010,7 +1013,8 @@ export function Sidebar({ activePage }: SidebarProps) {
                   </button>
                 </div>
               )}
-              {!isLoadingShared && hasLoadedSharedPages && !sharedPagesError && sharedPages.length === 0 && (
+              {needsVerification && <VerifyEmail onVerified={loadSharedPages} />}
+              {!needsVerification && !isLoadingShared && hasLoadedSharedPages && !sharedPagesError && sharedPages.length === 0 && (
                 <p className="px-2 py-2 text-[11px] leading-relaxed text-muted-foreground">
                   No pages shared with you yet.
                 </p>

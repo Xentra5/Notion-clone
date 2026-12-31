@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 import mongoose from "mongoose";
 import Page from "@/lib/models/page";
 import Collaboration from "@/lib/models/collaboration";
@@ -72,7 +73,7 @@ export async function checkPageAccess(
     .select("role")
     .lean()) as { role?: AccessRole } | null;
 
-  let grantedRole: AccessRole | null = collab?.role ?? null;
+  let grantedRole: AccessRole | null = collab?.role && (await hasVerifiedEmail(normalizedEmail)) ? collab.role : null;
 
   if (!grantedRole && options?.allowPublicRead && page.permission === "Public") {
     grantedRole = "view";

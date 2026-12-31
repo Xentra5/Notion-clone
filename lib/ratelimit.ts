@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { NextRequest } from "next/server";
 import { MemoryCache } from "@/lib/cache";
 
@@ -31,9 +32,13 @@ export interface RateLimitOptions {
 }
 
 function getClientIp(req: NextRequest): string {
-  const realIp = req.headers.get("x-real-ip") || req.headers.get("cf-connecting-ip");
-  if (realIp?.trim()) return realIp.trim();
-  return "127.0.0.1";
+  // Enable only behind an ingress that overwrites the selected header.
+  const header = process.env.TRUSTED_CLIENT_IP_HEADER;
+  if (header === "x-real-ip" || header === "cf-connecting-ip") {
+    const ip = req.headers.get(header)?.trim();
+    if (ip && isIP(ip)) return isIP(ip) === 6 ? new URL("http://[" + ip + "]").hostname : ip;
+  }
+  return "shared";
 }
 
 function isRedisRateLimitConfigured(): boolean {
@@ -90,12 +95,13 @@ export async function checkRateLimit(
   keyPrefix = "global",
   options: RateLimitOptions = {}
 ): Promise<{ success: boolean; limit: number; remaining: number }> {
+  return checkKeyLimit(keyPrefix + ":" + getClientIp(req), options);
+}
+
+export async function checkKeyLimit(key: string, options: RateLimitOptions) {
   const limit = options.limit ?? 10;
   const windowMs = options.windowMs ?? 60 * 1000; // default 1 minute
   const windowSec = Math.max(1, Math.ceil(windowMs / 1000));
-
-  const ip = getClientIp(req);
-  const key = `${keyPrefix}:${ip}`;
 
   if (isRedisRateLimitConfigured()) {
     const distributed = await checkRedisRateLimit(key, limit, windowSec);

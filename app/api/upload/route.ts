@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir } from "fs/promises";
+import { writeFile, mkdir, readdir, stat, unlink } from "fs/promises";
 import crypto from "crypto";
 import { join, basename } from "path";
 import { getSession } from "@/lib/server-session";
@@ -95,10 +95,26 @@ export async function POST(request: NextRequest) {
     }
 
     // 3. Parse multipart form
-    const formData = await request.formData();
-    const file = formData.get("file") as File | null;
+    const reader = request.body?.getReader();
+    if (!reader) return NextResponse.json({ error: "Missing body" }, { status: 400 });
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    let total = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_BYTES + 64 * 1024) {
+        await reader.cancel().catch(() => {});
+        return NextResponse.json({ error: "Upload too large" }, { status: 413 });
+      }
+      chunks.push(new Uint8Array(value));
+    }
+    const formData = await new Response(new Blob(chunks), {
+      headers: { "Content-Type": request.headers.get("content-type") || "" },
+    }).formData().catch(() => null);
+    const file = formData?.get("file");
 
-    if (!file) {
+    if (!(file instanceof File)) {
       return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
     }
 
@@ -156,7 +172,25 @@ export async function POST(request: NextRequest) {
     const filename = `${crypto.randomUUID()}${finalExt}`;
     const filepath = join(uploadsDir, filename);
 
-    await writeFile(filepath, buffer);
+    // Reserve space before measuring so concurrent writers see each other's bytes.
+    await writeFile(filepath, buffer, { flag: "wx" });
+    let committed = false;
+    try {
+      let usage = 0;
+      for (const entry of await readdir(uploadsDir)) {
+        const info = await stat(join(uploadsDir, entry)).catch(error => {
+          if (error.code === "ENOENT") return null;
+          throw error;
+        });
+        usage += info?.size ?? 0;
+        if (usage > 100 * 1024 * 1024) {
+          return NextResponse.json({ error: "100 MB storage quota exceeded" }, { status: 413 });
+        }
+      }
+      committed = true;
+    } finally {
+      if (!committed) await unlink(filepath);
+    }
 
     return NextResponse.json({
       url: `/api/uploads/${filename}`,

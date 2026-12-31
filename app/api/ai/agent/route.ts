@@ -1,3 +1,4 @@
+import { issueAgentGrant } from "@/lib/agent-grant";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
@@ -167,12 +168,6 @@ export async function POST(request: NextRequest) {
 
     const memoryStrings = userMemories.map((m) => sanitizeUntrustedText(m.content, 1000));
 
-    // Only fall back to forwarding session cookie in non-production dev when RAG_INTERNAL_SECRET is unset
-    const rawCookie =
-      !RAG_INTERNAL_SECRET && process.env.NODE_ENV !== "production"
-        ? request.headers.get("cookie") || ""
-        : "";
-
     // 5. Query Python LangChain Microservice
     //    SECURITY: The Gemini API key is NOT forwarded here — the Python service
     //    reads it directly from its own environment variables. The RAG_INTERNAL_SECRET
@@ -183,6 +178,7 @@ export async function POST(request: NextRequest) {
     try {
       const agentRes = await fetch(`${PYTHON_RAG_SERVICE_URL}/agent`, {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           ...(RAG_INTERNAL_SECRET ? { "X-Rag-Internal-Secret": RAG_INTERNAL_SECRET } : {}),
@@ -190,7 +186,7 @@ export async function POST(request: NextRequest) {
         },
         body: JSON.stringify({
           message: sanitizeForPrompt(safeMessage),
-          sessionToken: rawCookie,
+          agentGrant: await issueAgentGrant(userEmail, toolPermissions),
           workspaceId: userEmail,
           nextjsBaseUrl: NEXTJS_BASE_URL,
           history: safeHistory,

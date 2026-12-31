@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
@@ -57,6 +58,9 @@ export async function POST(request: NextRequest) {
     const contentLength = Number(request.headers.get("content-length") || 0);
     if (contentLength > 5_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
     const body = await request.json().catch(() => null);
+    if (session.agent && body && Object.keys(body).some(key => !["title", "blocks", "category"].includes(key))) {
+      return NextResponse.json({ error: "Unsupported agent fields" }, { status: 403 });
+    }
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
@@ -136,6 +140,9 @@ export async function POST(request: NextRequest) {
     await connectToDatabase();
     await removeLegacyTitleIndex();
 
+    if ((permission === "Public" || permission === "Workspace") && !(await hasVerifiedEmail(userEmail))) {
+      return NextResponse.json({ error: "verification_required" }, { status: 403 });
+    }
     const ownerDoc = (await User.findOne({ email: userEmail }).select("_id").lean()) as { _id: mongoose.Types.ObjectId } | null;
 
     if (parentId) {

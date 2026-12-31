@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 /**
  * app/api/pages/shared/route.ts
  *
@@ -25,12 +26,14 @@ export async function GET(request: NextRequest) {
     const userEmail = session.user.email.toLowerCase();
     const cacheKey = `pages:shared:${userEmail}`;
 
+    await connectToDatabase();
+    if (!(await hasVerifiedEmail(userEmail))) {
+      return NextResponse.json({ pages: [], needsVerification: true });
+    }
     const cached = await serverCache.getDistributed(cacheKey);
     if (cached) {
       return NextResponse.json({ pages: cached });
     }
-
-    await connectToDatabase();
 
     // 1. Find all accepted invites for this user
     const acceptedCollabs = await Collaboration.find({

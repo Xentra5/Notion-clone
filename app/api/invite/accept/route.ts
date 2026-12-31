@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 /**
  * app/api/invite/accept/route.ts
  *
@@ -75,6 +76,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (!(await hasVerifiedEmail(userEmail))) {
+      return NextResponse.json({ error: "verification_required" }, { status: 403 });
+    }
     if (collaboration.status === "accepted") {
       return NextResponse.json({
         status: "already_accepted",
@@ -84,10 +88,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Mark as accepted and clear the token so it can't be replayed
-    await Collaboration.findByIdAndUpdate(collaboration._id, {
+    const accepted = await Collaboration.updateOne({ _id: collaboration._id, token, status: "pending" }, {
       $set: { status: "accepted", acceptedAt: new Date(), token: null },
     });
 
+    if (!accepted.modifiedCount) return NextResponse.json({ error: "invalid_token" }, { status: 409 });
     serverCache.invalidate(`pages:shared:${userEmail}`);
 
     await Notification.create({

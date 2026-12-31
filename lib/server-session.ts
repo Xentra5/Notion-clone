@@ -5,7 +5,7 @@
  * Employs multiple fallback strategies to handle standard tokens, secure cookies,
  * proxies, and direct cookie decoding.
  */
-import crypto from "crypto";
+import { readAgentGrant } from "@/lib/agent-grant";
 import { getToken, decode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { cookies } from "next/headers";
@@ -14,13 +14,6 @@ import { authOptions } from "@/lib/auth";
 
 const SECRET = process.env.NEXTAUTH_SECRET;
 
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a);
-  const bufB = Buffer.from(b);
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
-
 export interface SessionUser {
   id: string;
   email: string;
@@ -28,6 +21,7 @@ export interface SessionUser {
 }
 
 export interface ServerSession {
+  agent?: boolean;
   user: SessionUser;
 }
 
@@ -35,29 +29,9 @@ export interface ServerSession {
  * Returns a session `{ user: { email, id, name } }` or null when unauthenticated.
  */
 export async function getSession(request?: NextRequest | Request | null): Promise<ServerSession | null> {
-  // Strategy 0: Internal Microservice authentication (constant-time comparison)
-  const internalSecret = process.env.RAG_INTERNAL_SECRET;
-  if (internalSecret && request && "headers" in request) {
-    const reqHeaders = request.headers;
-    const providedSecret = reqHeaders.get("x-rag-internal-secret") || "";
-    const workspaceId = reqHeaders.get("x-workspace-id")?.trim().toLowerCase();
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const allowedInternalRoute =
-      (path === "/api/pages" && ["GET", "POST"].includes(request.method)) ||
-      (/^\/api\/pages\/[a-f\d]{24}$/.test(path) && ["GET", "PATCH"].includes(request.method)) ||
-      (path === "/api/calendar" && ["GET", "POST"].includes(request.method)) ||
-      (/^\/api\/calendar\/[a-f\d-]+$/.test(path) && ["PATCH", "DELETE"].includes(request.method)) ||
-      (path === "/api/ai/agent/memory" && request.method === "POST");
-    if (allowedInternalRoute && providedSecret && safeEqual(providedSecret, internalSecret) && workspaceId) {
-      return {
-        user: {
-          id: workspaceId,
-          email: workspaceId,
-          name: "AI Agent",
-        },
-      };
-    }
+  if (request?.headers.has("x-agent-grant")) {
+    const email = await readAgentGrant(request);
+    return email ? { agent: true, user: { id: email, email, name: "AI Agent" } } : null;
   }
 
   let token: { email?: string; id?: string; sub?: string; name?: string } | null = null;

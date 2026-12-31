@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 /**
  * app/api/pages/[id]/share/route.ts
  *
@@ -56,7 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         invitedEmail: userEmail,
         status: "accepted",
       }).lean();
-      if (!collab) {
+      if (!collab || !(await hasVerifiedEmail(userEmail))) {
         return NextResponse.json({ error: "Page not found" }, { status: 404 });
       }
     }
@@ -128,6 +129,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // ── Toggle public link ──────────────────────────────────────────────────
+    if ((isPublic !== false) && !(await hasVerifiedEmail(userEmail))) {
+      return NextResponse.json({ error: "verification_required" }, { status: 403 });
+    }
     if (typeof isPublic === "boolean") {
       const newPermission = isPublic ? "Public" : "Private";
       await Page.findByIdAndUpdate(pageId, { $set: { permission: newPermission } });
@@ -198,7 +202,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
 
     return NextResponse.json(
-      { success: true, collaboration },
+      { success: true, collaboration: { ...collaboration?.toObject(), token: undefined } },
       { status: 201 }
     );
   } catch (error) {

@@ -798,21 +798,6 @@ export default function AgentPage() {
   const [activeMode, setActiveMode] = useState<"fast" | "think" | "deepsearch">("fast");
   const [liveUsage, setLiveUsage] = useState<{ plan: string; aiUsageCount: number } | null>(null);
   const [hasError, setHasError] = useState(false);
-  // Keep the Agent's working surface legible when Chrome is zoomed far out.
-  // This is deliberately scoped below to the welcome content and composer —
-  // never the dashboard shell, sidebar, or app root.
-  const [agentContentScale, setAgentContentScale] = useState(1);
-
-  useEffect(() => {
-    const updateAgentContentScale = () => {
-      const dpr = window.devicePixelRatio || 1;
-      setAgentContentScale(dpr < 0.8 ? Math.min(2, Math.round((1 / dpr) * 100) / 100) : 1);
-    };
-    updateAgentContentScale();
-    window.addEventListener("resize", updateAgentContentScale);
-    return () => window.removeEventListener("resize", updateAgentContentScale);
-  }, []);
-
   // Personality & Multi-Agent Persona State
   const [selectedPersona, setSelectedPersona] = useState<string>("project_hr");
   const [showPersonaMenu, setShowPersonaMenu] = useState(false);
@@ -1407,7 +1392,7 @@ export default function AgentPage() {
         {/* Thin accent line at top */}
         <div className="h-px w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
 
-        <div className="flex items-center h-11 px-3 gap-1.5 bg-black/40 backdrop-blur-xl border-b border-white/[0.06]">
+        <div className="flex items-center h-11 px-2 sm:px-3 gap-1 bg-black/40 backdrop-blur-xl border-b border-white/[0.06]">
 
           {/* ── Persona Trigger ────────────────────────────────────────────── */}
           <div className="relative">
@@ -1544,7 +1529,7 @@ export default function AgentPage() {
           <div className="w-px h-4 bg-white/[0.08] mx-0.5" />
 
           {/* ── Right Actions ──────────────────────────────────────────────── */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-0.5 sm:gap-1">
             <button
               onClick={() => {
                 setHistoryDrawerTab("chats");
@@ -1554,7 +1539,7 @@ export default function AgentPage() {
               className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-medium border transition-all duration-150 ${showHistoryDrawer && historyDrawerTab === "chats" ? "bg-white/12 border-white/20 text-white" : "text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border-white/10"}`}
             >
               <MessagesSquare className="h-3.5 w-3.5 text-sky-400 group-hover:text-sky-300 transition" />
-              <span>Previous Chats ({sessions.length})</span>
+              <span className="hidden md:inline">Previous Chats ({sessions.length})</span>
             </button>
 
             <button
@@ -1634,10 +1619,9 @@ export default function AgentPage() {
 
 
       {/* Messages Thread or Welcome Hero */}
-      <div className={`${showWelcome ? "shrink-0" : "flex-1"} overflow-y-auto px-4 sm:px-6 py-8 scrollbar-thin scrollbar-thumb-white/10 relative z-10`}>
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-8 scrollbar-thin scrollbar-thumb-white/10 relative z-10">
         {showWelcome ? (
           <div
-            style={agentContentScale > 1 ? { zoom: agentContentScale } : undefined}
             className="flex flex-col items-center justify-center min-h-[470px] max-w-3xl mx-auto text-center py-5"
           >
 
@@ -1767,7 +1751,6 @@ export default function AgentPage() {
 
       {/* Notion Agent Floating Command Input Bar */}
       <div
-        style={showWelcome && agentContentScale > 1 ? { zoom: agentContentScale } : undefined}
         className={`shrink-0 max-w-3xl mx-auto w-full px-4 pb-4 ${showWelcome ? "pt-2" : "pt-1"}`}
       >
         {isLimitReached ? (

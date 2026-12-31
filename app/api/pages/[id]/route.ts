@@ -1,3 +1,4 @@
+import { hasVerifiedEmail } from "@/lib/verified-email";
 import mongoose from "mongoose";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/server-session";
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     await connectToDatabase();
     const access = await checkPageAccess(id, userEmail, "view");
-    if (!access.allowed || !access.page) {
+    if (!access.allowed || !access.page || (session.agent && !access.isOwner)) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
@@ -85,13 +86,16 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (contentLength > 5_000_000) return NextResponse.json({ error: "Request too large" }, { status: 413 });
     const userEmail = session.user.email.toLowerCase();
     const body = await request.json().catch(() => null);
+    if (session.agent && body && Object.keys(body).some(key => !["title", "blocks"].includes(key))) {
+      return NextResponse.json({ error: "Unsupported agent fields" }, { status: 403 });
+    }
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
     }
 
     await connectToDatabase();
     const access = await checkPageAccess(id, userEmail, "edit");
-    if (!access.allowed || !access.page) {
+    if (!access.allowed || !access.page || (session.agent && !access.isOwner)) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
 
@@ -197,6 +201,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
       if (typeof permission !== "string" || !VALID_PERMISSIONS.has(permission)) {
         return NextResponse.json({ error: "Invalid permission" }, { status: 400 });
+      }
+      if ((permission !== "Private" && permission !== access.page.permission) && !(await hasVerifiedEmail(userEmail))) {
+        return NextResponse.json({ error: "verification_required" }, { status: 403 });
       }
       $set.permission = permission;
     }

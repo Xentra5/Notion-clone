@@ -215,3 +215,20 @@ export async function sendInviteEmail(params: InviteEmailParams): Promise<void> 
     text: `${inviterName} invited you to collaborate on "${pageTitle}".\n\nAccept the invitation: ${inviteUrl}`,
   });
 }
+
+export async function sendVerificationCode(email: string, code: string) {
+  const smtp = resolveSmtpConfig();
+  if (!smtp) {
+    if (process.env.NODE_ENV === "development") {
+      console.info("[DEV] Verification code", code);
+      return;
+    }
+    throw new Error("SMTP unavailable");
+  }
+  await getPooledTransporter(smtp).sendMail({
+    from: process.env.EMAIL_FROM ?? smtp.user,
+    to: { name: "", address: email },
+    subject: "Verify your workspace email",
+    text: "Your verification code is " + code + ". It expires in 10 minutes. Never share this code.",
+  });
+}

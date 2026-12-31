@@ -1,5 +1,7 @@
 "use client";
 
+import { VerifyEmail } from "@/components/auth/verify-email";
+
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
@@ -177,7 +179,10 @@ export default function InviteAcceptClient() {
           )}
 
           {/* Error */}
-          {status === "error" && (
+          {status === "error" && errorType === "verification_required" && (
+            <VerifyEmail onVerified={() => window.location.reload()} />
+          )}
+          {status === "error" && errorType !== "verification_required" && (
             <>
               <div className="flex justify-center mb-4">
                 <XCircle className="h-10 w-10 text-red-400" />
