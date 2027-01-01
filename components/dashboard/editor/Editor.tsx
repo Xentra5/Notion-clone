@@ -1396,7 +1396,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
               className="cursor-text select-none rounded-lg border border-dashed border-border/80 bg-muted/20 px-3 py-2 text-sm text-muted-foreground transition hover:border-primary/40 hover:bg-muted/40"
               onClick={() => focusBlock(items[0].id)}
             >
-              Press <kbd className="font-mono text-[11px] border border-foreground/10 rounded px-1 py-0.5">/</kbd> for commands…
+              Press <kbd className="font-mono text-xs border border-border rounded px-1 py-0.5">/</kbd> for commands…
             </p>
           )}
 
@@ -1430,7 +1430,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                   {unlinkedChildPages.map((child) => (
                     <div
                       key={child._id}
-                      className="flex items-center justify-between p-2.5 rounded-xl border border-foreground/10 bg-foreground/[0.02] hover:bg-foreground/[0.05] hover:border-foreground/20 transition-all cursor-pointer group shadow-2xs"
+                      className="flex items-center justify-between p-3 rounded-xl border border-border bg-card hover:bg-accent hover:border-foreground/20 transition-all cursor-pointer group shadow-2xs"
                       onClick={() => router.push(`/dashboard/${child._id}`)}
                     >
                       <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -1439,7 +1439,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                           <p className="font-semibold text-[13px] text-foreground truncate group-hover:text-primary transition-colors">
                             {child.title || "Untitled"}
                           </p>
-                          <p className="text-[10px] text-muted-foreground">
+                          <p className="text-xs text-muted-foreground">
                             {child.updatedAt ? `Edited ${new Date(child.updatedAt).toLocaleDateString()}` : "Subpage"}
                           </p>
                         </div>
@@ -1453,7 +1453,7 @@ export function Editor({ activeTitle, pageId, initialBlocks, initialCoverImage, 
                             await handleDeleteSubPage(child._id);
                           }}
                           title="Delete sub-page"
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-red-500/10 text-foreground/40 hover:text-red-500 transition shrink-0 ml-1"
+                          className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md hover:bg-red-500/10 text-foreground/40 hover:text-red-500 transition shrink-0 ml-1"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>

@@ -198,13 +198,13 @@ export function TopBar({ pageId }: TopBarProps) {
 
   return (
     <>
-      <header className="h-11 border-b border-border bg-background px-3 flex items-center justify-between text-xs text-muted-foreground select-none shrink-0 font-sans">
+      <header className="h-12 border-b border-border bg-toolbar px-3 flex items-center justify-between text-[13px] text-muted-foreground select-none shrink-0 font-sans">
         {/* Left section: Sidebar toggle & Breadcrumbs */}
         <div className="flex items-center gap-2 overflow-hidden">
           {toggleSidebar && (
             <button
               onClick={toggleSidebar}
-              className="p-1 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] text-neutral-600 dark:text-[#9b9b9b] hover:text-neutral-900 dark:hover:text-white transition md:hidden"
+              className="p-1 rounded-md hover:bg-neutral-200 dark:hover:bg-[#252525] text-neutral-600 dark:text-[#9b9b9b] hover:text-neutral-900 dark:hover:text-white transition"
               title="Toggle Sidebar"
             >
               <SidebarIcon className="h-4 w-4" />

@@ -63,10 +63,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     isSettingsOpen, closeSettings,
     isTrashOpen, closeTrash,
     isQuickAiOpen, closeQuickAi,
-    sidebarOpen,
+    sidebarOpen, closeSidebar,
     utilityPage, setUtilityPage,
     deleteTargetId, setDeleteTargetId,
   } = useWorkspaceStore();
+
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) closeSidebar();
+  }, [pathname, closeSidebar]);
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -161,15 +165,19 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-background font-sans antialiased text-foreground">
+    <div className="flex h-dvh w-full overflow-hidden bg-background font-ui antialiased text-foreground">
       {/* Left Sidebar */}
-      <div className={`${sidebarOpen ? "flex" : "hidden"} md:flex h-full shrink-0 z-30`}>
+      {sidebarOpen && (
+        <button aria-label="Close sidebar" onClick={closeSidebar}
+          className="fixed inset-0 z-30 bg-black/40 md:hidden" />
+      )}
+      <div inert={!sidebarOpen} className={`fixed inset-y-0 left-0 z-40 h-full shrink-0 md:relative motion-safe:transition-[width,transform] motion-safe:duration-200 ${sidebarOpen ? "w-64" : "w-64 -translate-x-full md:w-0 md:overflow-hidden md:translate-x-0"}`}>
         <Sidebar activePage={pageId ?? activePage.title} />
       </div>
 
       {/* Center Main Workspace Area */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden">
-        {!isAgentPage && <TopBar pageId={pageId} />}
+        {!isAgentPage && pathname !== "/dashboard/calendar" && <TopBar pageId={pageId} />}
         {utilityPage && !isUtilityRoute
           ? <UtilityPage type={utilityPage} onBack={() => { setUtilityPage(null); setActivePage({ title: "Getting Started with Notion" }); }} />
           : children}

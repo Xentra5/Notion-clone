@@ -802,6 +802,20 @@ export default function AgentPage() {
   const [selectedPersona, setSelectedPersona] = useState<string>("project_hr");
   const [showPersonaMenu, setShowPersonaMenu] = useState(false);
   const [showPermissions, setShowPermissions] = useState(false);
+  const [showShortcuts, setShowShortcuts] = useState(true);
+  useEffect(() => {
+    try {
+      setShowShortcuts(localStorage.getItem("agent.shortcuts.hidden") !== "true");
+    } catch { /* Storage may be unavailable. */ }
+  }, []);
+
+  function toggleShortcuts() {
+    setShowShortcuts(!showShortcuts);
+    try {
+      localStorage.setItem("agent.shortcuts.hidden", String(showShortcuts));
+    } catch { /* Keep the current tab's preference. */ }
+  }
+  const [permissionsBusy, setPermissionsBusy] = useState(true);
   const [confirmActions, setConfirmActions] = useState(false);
   const [agentPermissions, setAgentPermissions] = useState({ allowPageChanges: false, allowCalendarChanges: false, allowEventDeletion: false, allowMemoryWrites: false });
 
@@ -815,12 +829,14 @@ export default function AgentPage() {
         allowEventDeletion: Boolean(data.settings.allowEventDeletion),
         allowMemoryWrites: Boolean(data.settings.allowMemoryWrites),
       });
-    }).catch(() => {});
+    }).catch(() => toast.error("Could not load agent permissions"))
+      .finally(() => setPermissionsBusy(false));
   }, []);
 
   const updateAgentPermission = useCallback(async (key: keyof typeof agentPermissions, value: boolean) => {
     const next = { ...agentPermissions, [key]: value };
-    setAgentPermissions(next);
+    setPermissionsBusy(true);
+    setConfirmActions(false);
     try {
       const res = await fetch("/api/ai/agent/settings", {
         method: "PUT",
@@ -828,19 +844,16 @@ export default function AgentPage() {
         body: JSON.stringify(next),
       });
       if (!res.ok) throw new Error("Could not save agent permissions");
+      setAgentPermissions(next);
     } catch {
-      setAgentPermissions(agentPermissions);
       toast.error("Could not save agent permissions");
+    } finally {
+      setPermissionsBusy(false);
     }
   }, [agentPermissions]);
 
   // Chat Session Persistence State
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
-  const currentSessionIdRef = useRef<string | null>(null);
-  useEffect(() => {
-    currentSessionIdRef.current = currentSessionId;
-  }, [currentSessionId]);
-
   const [sessions, setSessions] = useState<Array<{ _id: string; title: string; personaId: string; updatedAt: string }>>([]);
   const [showSessionMenu, setShowSessionMenu] = useState(false);
 
@@ -900,11 +913,16 @@ export default function AgentPage() {
     : [];
 
   const showSlashMenu = isSlashActive && filteredSkills.length > 0;
+  const activeSkillRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (showSlashMenu) activeSkillRef.current?.scrollIntoView({ block: "nearest" });
+  }, [showSlashMenu, slashIndex]);
 
   // Selected Tool Blocks State
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
 
   const toggleSkill = useCallback((skillId: string) => {
+    setIsSlashDismissed(true);
     setSelectedSkills((prev) =>
       prev.includes(skillId) ? prev.filter((id) => id !== skillId) : [...prev, skillId]
     );
@@ -924,6 +942,25 @@ export default function AgentPage() {
     inputRef.current?.focus();
   }, []);
 
+  const stopDictation = useCallback(() => {
+    const recognition = speechRecognitionRef.current;
+    speechRecognitionRef.current = null;
+    try { recognition?.stop(); } catch { /* Already stopped. */ }
+    setIsListening(false);
+  }, []);
+
+  const resetDraft = useCallback(() => {
+    stopDictation();
+    setInput("");
+    setSelectedSkills([]);
+    setConfirmActions(false);
+    setIsSlashDismissed(false);
+    setSlashIndex(0);
+    setHasError(false);
+  }, [stopDictation]);
+
+  const [openingChat, setOpeningChat] = useState(false);
+
   // Load a chat session
   const loadSession = useCallback(async (sessionId: string) => {
     const operationId = ++operationIdRef.current;
@@ -931,14 +968,16 @@ export default function AgentPage() {
     abortControllerRef.current = null;
     try {
       isBusyRef.current = true;
+      setOpeningChat(true);
       setIsLoading(true);
       const res = await fetch(`/api/ai/agent/sessions/${sessionId}`);
       if (operationId !== operationIdRef.current) return;
       if (!res.ok) throw new Error("Failed to load conversation");
       const data = await res.json();
+      if (operationId !== operationIdRef.current) return;
       if (!data.session) throw new Error("Conversation data is missing");
+      resetDraft();
       setCurrentSessionId(data.session._id);
-      currentSessionIdRef.current = data.session._id;
       if (data.session.personaId) {
         setSelectedPersona(data.session.personaId);
       }
@@ -951,7 +990,6 @@ export default function AgentPage() {
         timestamp: new Date(m.timestamp || Date.now()),
       }));
       setMessages(loadedMsgs);
-      toast.success("Loaded chat session");
     } catch {
       if (operationId === operationIdRef.current) {
         toast.error("Failed to load conversation");
@@ -960,27 +998,25 @@ export default function AgentPage() {
       if (operationId === operationIdRef.current) {
         isBusyRef.current = false;
         setIsLoading(false);
+        setOpeningChat(false);
         setShowSessionMenu(false);
       }
     }
-  }, []);
+  }, [resetDraft]);
 
-  // Fetch chat sessions (optionally auto-load the most recent session)
-  const fetchSessions = useCallback(async (autoLoadLatest = false) => {
+  // Keep the welcome screen available until the user explicitly resumes a chat.
+  const sessionListRequest = useRef(0);
+  const fetchSessions = useCallback(async () => {
+    const request = ++sessionListRequest.current;
     try {
       const res = await fetch("/api/ai/agent/sessions");
-      if (res.ok) {
-        const data = await res.json();
-        const list = data.sessions || [];
-        setSessions(list);
-        if (autoLoadLatest && list.length > 0 && !currentSessionIdRef.current) {
-          void loadSession(list[0]._id);
-        }
-      }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (request === sessionListRequest.current) setSessions(data.sessions ?? []);
     } catch {
-      // ignore
+      // A temporary history outage should not block a new conversation.
     }
-  }, [loadSession]);
+  }, []);
 
   // Start new chat
   const createNewSession = useCallback(() => {
@@ -989,12 +1025,18 @@ export default function AgentPage() {
     abortControllerRef.current = null;
     isBusyRef.current = false;
     setCurrentSessionId(null);
-    currentSessionIdRef.current = null;
+    setOpeningChat(false);
     setIsLoading(false);
     setMessages([]);
     setShowSessionMenu(false);
-    toast.success("Started a new chat");
-  }, []);
+    resetDraft();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [resetDraft]);
+
+  useEffect(() => {
+    window.addEventListener("agent:new-chat", createNewSession);
+    return () => window.removeEventListener("agent:new-chat", createNewSession);
+  }, [createNewSession]);
 
   // Delete chat session
   const deleteSession = useCallback(
@@ -1003,17 +1045,9 @@ export default function AgentPage() {
       try {
         const res = await fetch(`/api/ai/agent/sessions/${sessionId}`, { method: "DELETE" });
         if (res.ok) {
+          sessionListRequest.current++;
           setSessions((prev) => prev.filter((s) => s._id !== sessionId));
-          if (currentSessionId === sessionId) {
-            operationIdRef.current += 1;
-            abortControllerRef.current?.abort("session-switch");
-            abortControllerRef.current = null;
-            isBusyRef.current = false;
-            setCurrentSessionId(null);
-            currentSessionIdRef.current = null;
-            setIsLoading(false);
-            setMessages([]);
-          }
+          if (currentSessionId === sessionId) createNewSession();
           toast.success("Chat deleted");
         } else {
           toast.error("Failed to delete chat");
@@ -1022,7 +1056,7 @@ export default function AgentPage() {
         toast.error("Failed to delete chat");
       }
     },
-    [currentSessionId]
+    [currentSessionId, createNewSession]
   );
 
   // Sync actual usage and fetch sessions on mount
@@ -1040,7 +1074,7 @@ export default function AgentPage() {
 
   useEffect(() => {
     refreshUsage();
-    fetchSessions(true);
+    fetchSessions();
     return () => {
       abortControllerRef.current?.abort();
       try {
@@ -1052,16 +1086,21 @@ export default function AgentPage() {
   }, [refreshUsage, fetchSessions]);
 
   useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
+    scrollRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [messages, isLoading]);
+
+  useEffect(() => {
+    const field = inputRef.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = Math.min(field.scrollHeight, 180) + "px";
+  }, [input]);
 
   function handleInputChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
     setInput(e.target.value);
     setIsSlashDismissed(false);
     setSlashIndex(0);
     if (hasError) setHasError(false);
-    e.target.style.height = "auto";
-    e.target.style.height = `${Math.min(e.target.scrollHeight, 180)}px`;
   }
 
   const stopGeneration = useCallback(() => {
@@ -1095,7 +1134,7 @@ export default function AgentPage() {
   );
 
   const sendMessage = useCallback(
-    async (text: string, options?: { skipSkillPrefixes?: boolean }) => {
+    async (text: string, options?: { skipSkillPrefixes?: boolean; pageRetry?: boolean }) => {
       const trimmed = text.trim();
       const useSkillPrefixes = !options?.skipSkillPrefixes && selectedSkills.length > 0;
       if ((!trimmed && !useSkillPrefixes) || isLoading || isBusyRef.current) return;
@@ -1110,10 +1149,29 @@ export default function AgentPage() {
       const toolPrefixes = useSkillPrefixes
         ? selectedSkills
             .map((id) => AGENT_SKILLS.find((s) => s.id === id)?.prefix || "")
+            .filter((prefix) => !trimmed.toLowerCase().startsWith(prefix) && trimmed.toLowerCase() !== prefix.trim())
             .join("")
         : "";
       const fullMessage = toolPrefixes ? `${toolPrefixes}${trimmed}` : trimmed;
-      const confirmForThisRequest = confirmActions;
+      const pageRequest = options?.pageRetry || /^\/page(?:\s|$)/i.test(fullMessage)
+        || /^(?:please\s+)?(?:create|make|update|edit)\s+(?:(?:a|the|my|new|notion)\s+)*page\b/i.test(trimmed);
+      let confirmForThisRequest = confirmActions;
+      if (pageRequest) {
+        if (permissionsBusy) {
+          toast.error("Wait for agent permissions to finish loading, then try again.");
+          return;
+        }
+        if (!agentPermissions.allowPageChanges) {
+          setShowPermissions(true);
+          toast.error('Enable “Create and edit pages” in Permissions, then try again.');
+          return;
+        }
+        if (!confirmForThisRequest) {
+          if (!window.confirm(`Allow the agent to make changes using your enabled permissions for this request only?\n\n${fullMessage}`)) return;
+          confirmForThisRequest = true;
+        }
+      }
+      stopDictation();
       setConfirmActions(false);
 
       const userMsg: AgentMessage = {
@@ -1185,8 +1243,8 @@ export default function AgentPage() {
 
         if (data.sessionId && data.sessionId !== currentSessionId) {
           setCurrentSessionId(data.sessionId);
-          fetchSessions();
         }
+        void fetchSessions();
 
         const assistantMsg: AgentMessage = {
           id: msgId(),
@@ -1255,7 +1313,7 @@ export default function AgentPage() {
         }
       }
     },
-    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage, confirmActions]
+    [isLoading, isLimitReached, messages, update, activeMode, currentSessionId, selectedPersona, selectedSkills, fetchSessions, refreshUsage, confirmActions, stopDictation, permissionsBusy, agentPermissions.allowPageChanges]
   );
 
   const retryFromIndex = useCallback(
@@ -1263,7 +1321,10 @@ export default function AgentPage() {
       if (isLoading) return;
       for (let i = assistantIndex - 1; i >= 0; i--) {
         if (messages[i]?.role === "user") {
-          void sendMessage(messages[i].text, { skipSkillPrefixes: true });
+          const pageRetry = messages[assistantIndex]?.toolCalls?.some(
+            ({ tool }) => tool === "create_page" || tool === "update_page"
+          );
+          void sendMessage(messages[i].text, { skipSkillPrefixes: true, pageRetry });
           return;
         }
       }
@@ -1272,7 +1333,8 @@ export default function AgentPage() {
   );
 
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (showSlashMenu && filteredSkills.length > 0) {
+    if (e.nativeEvent.isComposing) return;
+    if (showSlashMenu && filteredSkills.length > 0 && !e.shiftKey) {
       if (e.key === "ArrowDown") {
         e.preventDefault();
         setSlashIndex((prev) => (prev + 1) % filteredSkills.length);
@@ -1313,12 +1375,7 @@ export default function AgentPage() {
       return;
     }
     if (isListening) {
-      try {
-        speechRecognitionRef.current?.stop();
-      } catch {
-        speechRecognitionRef.current = null;
-      }
-      setIsListening(false);
+      stopDictation();
       return;
     }
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -1328,17 +1385,20 @@ export default function AgentPage() {
     r.continuous = false;
     r.interimResults = true;
     r.lang = "en-US";
-    r.onstart = () => setIsListening(true);
+    r.onstart = () => { if (speechRecognitionRef.current === r) setIsListening(true); };
     r.onresult = (e: any) => {
+      if (speechRecognitionRef.current !== r) return;
       let t = "";
       for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript;
       setInput(appendVoiceTranscript(voiceBaseInputRef.current, t));
     };
     r.onerror = () => {
+      if (speechRecognitionRef.current !== r) return;
       speechRecognitionRef.current = null;
       setIsListening(false);
     };
     r.onend = () => {
+      if (speechRecognitionRef.current !== r) return;
       speechRecognitionRef.current = null;
       setIsListening(false);
     };
@@ -1380,7 +1440,7 @@ export default function AgentPage() {
       {/* Changes & History Audit Log Drawer */}
       <AgentHistoryDrawer
         isOpen={showHistoryDrawer}
-        onClose={() => setShowHistoryDrawer(false)}
+        onClose={() => { setShowHistoryDrawer(false); void fetchSessions(); }}
         initialTab={historyDrawerTab}
         onSelectSession={loadSession}
         currentSessionId={currentSessionId}
@@ -1588,6 +1648,7 @@ export default function AgentPage() {
                         <input
                           type="checkbox"
                           checked={agentPermissions[key]}
+                          disabled={permissionsBusy}
                           onChange={(event) => void updateAgentPermission(key, event.target.checked)}
                           className="h-4 w-4 accent-indigo-400"
                         />
@@ -1742,7 +1803,7 @@ export default function AgentPage() {
                 />
               )
             )}
-            {isLoading && <AgentProgressIndicator mode={activeMode} personaName={currentPersona.name} />}
+            {isLoading && !openingChat && <AgentProgressIndicator mode={activeMode} personaName={currentPersona.name} />}
             <div ref={scrollRef} />
           </div>
         )}
@@ -1793,6 +1854,7 @@ export default function AgentPage() {
                     const isSelected = idx === slashIndex;
                     return (
                       <button
+                        ref={isSelected ? activeSkillRef : undefined}
                         key={skill.id}
                         type="button"
                         onClick={() => applySkill(skill)}
@@ -1838,13 +1900,24 @@ export default function AgentPage() {
               {showWelcome && (
                 <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-3 py-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-300"><CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />Ready to work with your workspace</span>
-                  <span className="hidden text-[11px] text-zinc-400 sm:inline">Select a skill to give the Agent the right context</span>
+                  {showShortcuts && <span className="hidden text-[11px] text-zinc-400 sm:inline">Select a skill to give the Agent the right context</span>}
                 </div>
               )}
 
               {/* ── Tool chips row ── */}
-              <div className="flex items-center gap-1.5 px-3 pt-2.5 pb-2 border-b border-white/[0.06] overflow-x-auto no-scrollbar">
-                <span className="mr-1 shrink-0 text-[10px] font-semibold uppercase tracking-wide text-zinc-500">Shortcuts</span>
+              <div className={`flex items-center gap-1.5 px-3 ${showShortcuts ? "border-b border-white/[0.06] py-2" : "pt-1"}`}>
+                <button
+                  type="button"
+                  aria-expanded={showShortcuts}
+                  aria-controls="agent-shortcuts"
+                  title={showShortcuts ? "Hide shortcuts" : "Show shortcuts"}
+                  onClick={toggleShortcuts}
+                  className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-1.5 text-[11px] font-medium text-zinc-400 hover:bg-white/8 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+                >
+                  <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 motion-safe:transition-transform ${showShortcuts ? "" : "-rotate-90"}`} />
+                  Shortcuts
+                </button>
+                <div id="agent-shortcuts" className={showShortcuts ? "flex min-w-0 items-center gap-1.5 overflow-x-auto no-scrollbar" : "hidden"}>
                 {AGENT_SKILLS.map((skill) => {
                   const Icon = skill.icon;
                   const isSelected = selectedSkills.includes(skill.id);
@@ -1865,6 +1938,7 @@ export default function AgentPage() {
                     </button>
                   );
                 })}
+                </div>
               </div>
 
               {/* Active tool blocks */}

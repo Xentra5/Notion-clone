@@ -6,6 +6,7 @@ import {
   useMemo,
   useEffect,
 } from "react";
+import { useWorkspaceStore } from "@/store/workspace-store";
 import { toast } from "sonner";
 import {
   getCalendarEvents,
@@ -14,6 +15,7 @@ import {
   deleteCalendarEvent,
 } from "@/lib/actions/calendar";
 import {
+  PanelLeft,
   ChevronLeft,
   ChevronRight,
   Plus,
@@ -57,13 +59,13 @@ type ViewMode = "month" | "week" | "day" | "agenda";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 const EVENT_COLORS: Record<EventColor, { bg: string; text: string; border: string; dot: string }> = {
-  blue:   { bg: "bg-[#2383e2]/15", text: "text-[#2383e2]", border: "border-[#2383e2]/30", dot: "bg-[#2383e2]" },
-  red:    { bg: "bg-red-500/15",   text: "text-red-400",   border: "border-red-400/30",   dot: "bg-red-400" },
-  green:  { bg: "bg-emerald-500/15",text: "text-emerald-400",border:"border-emerald-400/30",dot:"bg-emerald-400"},
-  yellow: { bg: "bg-amber-400/15", text: "text-amber-400", border: "border-amber-400/30", dot: "bg-amber-400" },
-  purple: { bg: "bg-purple-500/15",text: "text-purple-400",border: "border-purple-400/30",dot: "bg-purple-400"},
-  pink:   { bg: "bg-pink-500/15",  text: "text-pink-400",  border: "border-pink-400/30",  dot: "bg-pink-400" },
-  orange: { bg: "bg-orange-500/15",text: "text-orange-400",border: "border-orange-400/30",dot: "bg-orange-400"},
+  blue:   { bg: "bg-[#2383e2]/15", text: "text-blue-800 dark:text-blue-300", border: "border-[#2383e2]/30", dot: "bg-[#2383e2]" },
+  red:    { bg: "bg-red-500/15",   text: "text-red-800 dark:text-red-300",   border: "border-red-400/30",   dot: "bg-red-400" },
+  green:  { bg: "bg-emerald-500/15",text: "text-emerald-800 dark:text-emerald-300",border:"border-emerald-400/30",dot:"bg-emerald-400"},
+  yellow: { bg: "bg-amber-400/15", text: "text-amber-800 dark:text-amber-300", border: "border-amber-400/30", dot: "bg-amber-400" },
+  purple: { bg: "bg-purple-500/15",text: "text-purple-800 dark:text-purple-300",border: "border-purple-400/30",dot: "bg-purple-400"},
+  pink:   { bg: "bg-pink-500/15",  text: "text-pink-800 dark:text-pink-300",  border: "border-pink-400/30",  dot: "bg-pink-400" },
+  orange: { bg: "bg-orange-500/15",text: "text-orange-800 dark:text-orange-300",border: "border-orange-400/30",dot: "bg-orange-400"},
   gray:   { bg: "bg-foreground/8", text: "text-foreground/60",border:"border-foreground/15",dot:"bg-foreground/30"},
 };
 
@@ -212,7 +214,7 @@ function EventModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
-      <div className="w-full max-w-md bg-[var(--bg-modal,#ffffff)] dark:bg-[#1f1f1f] border border-[#e9e9e7] dark:border-[#3d3d3d] rounded-2xl shadow-2xl overflow-hidden"
+      <div className="w-full max-w-md bg-card border border-border rounded-2xl shadow-2xl overflow-hidden motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95 duration-200"
         style={{ background: "var(--cal-modal-bg)" }}>
 
         {/* Header */}
@@ -220,7 +222,7 @@ function EventModal({
           <h2 className="text-[15px] font-semibold text-foreground">
             {isEdit ? "Edit event" : "New event"}
           </h2>
-          <button onClick={onClose} className="p-1.5 rounded-md text-foreground/40 hover:text-foreground hover:bg-foreground/5 transition">
+          <button onClick={onClose} className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-foreground/5 transition">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -251,7 +253,7 @@ function EventModal({
           {/* Date & Time */}
           <div className="space-y-2.5">
             <label className="flex items-center gap-3 text-[13px] text-foreground/70">
-              <Calendar className="h-3.5 w-3.5 text-foreground/40 shrink-0" />
+              <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="date"
                 value={date}
@@ -272,14 +274,14 @@ function EventModal({
 
             {!allDay && (
               <div className="flex items-center gap-2 ml-7">
-                <Clock className="h-3.5 w-3.5 text-foreground/40 shrink-0" />
+                <Clock className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                 <input
                   type="time"
                   value={startTime}
                   onChange={e => setStartTime(e.target.value)}
                   className="bg-transparent border border-foreground/10 rounded-md px-2 py-1 text-foreground outline-none focus:border-[#2383e2] text-[13px]"
                 />
-                <span className="text-foreground/40 text-[12px]">to</span>
+                <span className="text-muted-foreground text-[12px]">to</span>
                 <input
                   type="time"
                   value={endTime}
@@ -292,7 +294,7 @@ function EventModal({
 
           {/* Location */}
           <label className="flex items-center gap-3 text-[13px] text-foreground/70">
-            <MapPin className="h-3.5 w-3.5 text-foreground/40 shrink-0" />
+            <MapPin className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
             <input
               value={location}
               onChange={e => setLocation(e.target.value)}
@@ -303,7 +305,7 @@ function EventModal({
 
           {/* Tags */}
           <label className="flex items-center gap-3 text-[13px] text-foreground/70">
-            <Tag className="h-3.5 w-3.5 text-foreground/40 shrink-0" />
+            <Tag className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
             <input
               value={tagInput}
               onChange={e => setTagInput(e.target.value)}
@@ -314,7 +316,7 @@ function EventModal({
 
           {/* Description */}
           <div className="flex items-start gap-3 text-[13px] text-foreground/70">
-            <AlignJustify className="h-3.5 w-3.5 text-foreground/40 shrink-0 mt-0.5" />
+            <AlignJustify className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
             <textarea
               value={description}
               onChange={e => setDescription(e.target.value)}
@@ -372,10 +374,11 @@ function EventChip({
   return (
     <button
       onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={`w-full text-left rounded-[4px] px-1.5 ${compact ? "py-px" : "py-0.5"} text-[11px] font-medium leading-tight truncate transition-opacity hover:opacity-80 border ${c.bg} ${c.text} ${c.border}`}
+      title={[!event.allDay && event.startTime, event.title].filter(Boolean).join(" ")}
+      className={`w-full shrink-0 text-left rounded-md px-1.5 ${compact ? "h-6" : "h-7"} text-[13px] font-medium truncate transition-colors hover:brightness-110 border-l-[3px] border-current ${c.bg} ${c.text}`}
     >
       {!event.allDay && event.startTime && (
-        <span className="opacity-70 mr-1 font-normal">{event.startTime}</span>
+        <span className="hidden lg:inline mr-1.5 tabular-nums font-normal">{event.startTime}</span>
       )}
       {event.title}
     </button>
@@ -413,18 +416,19 @@ function MonthView({
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 overflow-auto">
+      <div key={`${year}-${month}`} className="flex min-w-[630px] flex-col min-h-full motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-1 duration-200">
       {/* Day headers */}
-      <div className="grid grid-cols-7 border-b border-foreground/[0.06]">
+      <div className="sticky top-0 z-10 grid grid-cols-7 border-b border-border bg-toolbar">
         {DAYS.map(d => (
-          <div key={d} className="py-2 text-center text-[11px] font-semibold text-foreground/40 uppercase tracking-widest">
+          <div key={d} className="py-2 text-center text-[13px] font-semibold text-muted-foreground uppercase tracking-widest">
             {d}
           </div>
         ))}
       </div>
 
       {/* Cells */}
-      <div className="flex-1 grid grid-cols-7" style={{ gridTemplateRows: `repeat(${cells.length / 7}, minmax(0, 1fr))` }}>
+      <div className="flex-1 grid grid-cols-7" style={{ gridTemplateRows: `repeat(${cells.length / 7}, minmax(142px, 1fr))` }}>
         {cells.map((day, i) => {
           if (day === null) {
             return <div key={`null-${i}`} className="border-b border-r border-foreground/[0.05] bg-foreground/[0.01]" />;
@@ -439,20 +443,20 @@ function MonthView({
             <div
               key={day}
               onClick={() => onDayClick(ds)}
-              className="border-b border-r border-foreground/[0.05] p-1.5 flex flex-col gap-0.5 cursor-pointer hover:bg-foreground/[0.02] transition-colors group min-h-0 overflow-hidden"
+              className={`border-b border-r border-border p-1.5 flex flex-col gap-0.5 cursor-pointer hover:bg-accent transition-colors group min-h-0 overflow-hidden ${isToday ? "bg-blue-500/10" : i % 7 === 0 || i % 7 === 6 ? "bg-foreground/[0.025]" : ""}`}
             >
               {/* Day number */}
               <div className="flex items-center justify-between mb-0.5">
-                <span className={`text-[12px] font-medium w-6 h-6 flex items-center justify-center rounded-full transition-colors ${
+                <span className={`text-sm font-semibold w-7 h-7 flex items-center justify-center rounded-full transition-colors ${
                   isToday
                     ? "bg-[#2383e2] text-white font-bold"
                     : "text-foreground/70 group-hover:text-foreground"
                 }`}>
                   {day}
                 </span>
-                <button
+                <button aria-label={`Add event on ${ds}`}
                   onClick={e => { e.stopPropagation(); onDayClick(ds); }}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded text-foreground/40 hover:text-[#2383e2] hover:bg-[#2383e2]/10 transition"
+                  className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-0.5 rounded text-muted-foreground hover:text-[#2383e2] hover:bg-[#2383e2]/10 transition"
                 >
                   <Plus className="h-3 w-3" />
                 </button>
@@ -466,7 +470,7 @@ function MonthView({
                 {overflow && (
                   <button
                     onClick={e => { e.stopPropagation(); onDayClick(ds); }}
-                    className="text-[10px] text-foreground/40 hover:text-foreground/70 text-left px-1.5 transition-colors"
+                    className="text-xs text-muted-foreground hover:text-foreground/70 text-left px-1.5 transition-colors"
                   >
                     +{dayEvents.length - 3} more
                   </button>
@@ -475,6 +479,7 @@ function MonthView({
             </div>
           );
         })}
+      </div>
       </div>
     </div>
   );
@@ -538,7 +543,7 @@ function WeekView({
             const isToday = ds === today;
             return (
               <div key={ds} className="py-2.5 text-center border-l border-foreground/[0.05]">
-                <div className="text-[10px] font-semibold text-foreground/40 uppercase tracking-wide">
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                   {DAYS[d.getDay()]}
                 </div>
                 <div className={`text-[16px] font-bold mt-0.5 w-9 h-9 mx-auto flex items-center justify-center rounded-full transition-colors ${
@@ -554,7 +559,7 @@ function WeekView({
 
       {/* All-day row */}
       <div className="grid border-b border-foreground/[0.06]" style={{ gridTemplateColumns: "3.5rem 1fr" }}>
-        <div className="text-[10px] text-foreground/40 pt-1.5 pr-2 text-right">ALL DAY</div>
+        <div className="text-xs text-muted-foreground pt-1.5 pr-2 text-right">ALL DAY</div>
         <div className="grid min-h-[32px]" style={{ gridTemplateColumns: `repeat(${weekDays.length}, minmax(0, 1fr))` }}>
           {weekDays.map(d => {
             const ds = formatDate(d);
@@ -576,7 +581,7 @@ function WeekView({
           <div>
             {hours.map(h => (
               <div key={h} className="h-14 border-b border-foreground/[0.04] flex items-start justify-end pr-2 pt-0.5">
-                {h > 0 && <span className="text-[10px] text-foreground/30">{h === 12 ? "12 PM" : h < 12 ? `${h} AM` : `${h-12} PM`}</span>}
+                {h > 0 && <span className="text-xs text-muted-foreground">{h === 12 ? "12 PM" : h < 12 ? `${h} AM` : `${h-12} PM`}</span>}
               </div>
             ))}
           </div>
@@ -653,11 +658,11 @@ function AgendaView({
           <div key={date}>
             <div className="flex items-center gap-3 mb-2">
               <div className={`flex flex-col items-center w-12 ${isToday ? "text-[#2383e2]" : "text-foreground/50"}`}>
-                <span className="text-[10px] font-semibold uppercase tracking-wider">{DAYS[d.getDay()]}</span>
+                <span className="text-xs font-semibold uppercase tracking-wider">{DAYS[d.getDay()]}</span>
                 <span className={`text-[24px] font-bold leading-none mt-0.5 ${isToday ? "text-[#2383e2]" : "text-foreground"}`}>
                   {d.getDate()}
                 </span>
-                <span className="text-[10px]">{SHORT_MONTHS[d.getMonth()]}</span>
+                <span className="text-xs">{SHORT_MONTHS[d.getMonth()]}</span>
               </div>
               <div className="flex-1 border-t border-foreground/[0.07]" />
               <button
@@ -680,25 +685,25 @@ function AgendaView({
                     <div className="flex-1 min-w-0">
                       <div className={`text-[13px] font-medium ${c.text}`}>{ev.title}</div>
                       {!ev.allDay && ev.startTime && (
-                        <div className="text-[11px] text-foreground/40 mt-0.5 flex items-center gap-1">
+                        <div className="text-[13px] text-muted-foreground mt-0.5 flex items-center gap-1">
                           <Clock className="h-3 w-3" />
                           {ev.startTime}{ev.endTime ? ` – ${ev.endTime}` : ""}
                         </div>
                       )}
-                      {ev.allDay && <div className="text-[11px] text-foreground/40 mt-0.5">All day</div>}
+                      {ev.allDay && <div className="text-[13px] text-muted-foreground mt-0.5">All day</div>}
                       {ev.location && (
-                        <div className="text-[11px] text-foreground/40 mt-0.5 flex items-center gap-1">
+                        <div className="text-[13px] text-muted-foreground mt-0.5 flex items-center gap-1">
                           <MapPin className="h-3 w-3" />
                           {ev.location}
                         </div>
                       )}
                       {ev.description && (
-                        <div className="text-[11px] text-foreground/40 mt-1 line-clamp-1">{ev.description}</div>
+                        <div className="text-[13px] text-muted-foreground mt-1 line-clamp-1">{ev.description}</div>
                       )}
                       {ev.tags && ev.tags.length > 0 && (
                         <div className="flex gap-1 mt-1.5 flex-wrap">
                           {ev.tags.map(t => (
-                            <span key={t} className="text-[10px] px-1.5 py-0.5 rounded-full bg-foreground/5 text-foreground/40">{t}</span>
+                            <span key={t} className="text-xs px-1.5 py-0.5 rounded-full bg-foreground/5 text-muted-foreground">{t}</span>
                           ))}
                         </div>
                       )}
@@ -716,6 +721,7 @@ function AgendaView({
 
 // ── MAIN CALENDAR COMPONENT ────────────────────────────────────────────────────
 export function NotionCalendarPage() {
+  const toggleSidebar = useWorkspaceStore((state) => state.toggleSidebar);
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
@@ -903,39 +909,43 @@ export function NotionCalendarPage() {
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-background text-foreground select-none">
 
       {/* ── Top toolbar ── */}
-      <div className="shrink-0 flex items-center justify-between px-5 py-3 border-b border-foreground/[0.06]">
+      <div className="shrink-0 flex flex-wrap gap-2 items-center justify-between px-3 sm:px-5 py-3 border-b border-border bg-toolbar">
         {/* Left: nav + title */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-3">
+          <button aria-label="Toggle sidebar" onClick={toggleSidebar}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-accent">
+            <PanelLeft className="size-4" />
+          </button>
           <button
             onClick={goToToday}
-            className="px-3 py-1.5 text-[12px] font-medium border border-foreground/[0.12] rounded-lg text-foreground/70 hover:text-foreground hover:bg-foreground/[0.04] transition-colors"
+            className="px-3 py-1.5 text-[13px] font-medium border border-foreground/[0.12] rounded-lg text-foreground/70 hover:text-foreground hover:bg-foreground/[0.04] transition-colors"
           >
             Today
           </button>
           <div className="flex items-center gap-1">
             <button
-              onClick={() => navigate(-1)}
+              aria-label="Previous period" onClick={() => navigate(-1)}
               className="p-1.5 rounded-lg text-foreground/50 hover:text-foreground hover:bg-foreground/[0.05] transition-colors"
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
             <button
-              onClick={() => navigate(1)}
+              aria-label="Next period" onClick={() => navigate(1)}
               className="p-1.5 rounded-lg text-foreground/50 hover:text-foreground hover:bg-foreground/[0.05] transition-colors"
             >
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <h2 className="text-[16px] font-semibold text-foreground tracking-tight">{headerTitle}</h2>
+          <h2 className="text-lg sm:text-[22px] font-semibold text-foreground tracking-tight">{headerTitle}</h2>
           {eventCountThisMonth > 0 && (
-            <span className="text-[11px] text-foreground/40 font-normal">
+            <span className="hidden sm:inline text-[13px] text-muted-foreground font-normal">
               {eventCountThisMonth} event{eventCountThisMonth !== 1 ? "s" : ""}
             </span>
           )}
         </div>
 
         {/* Right: view switcher + new event */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {/* View switcher */}
           <div className="flex items-center bg-foreground/[0.04] rounded-lg p-0.5 gap-0.5">
             {viewButtons.map(({ mode, icon, label }) => (
@@ -943,7 +953,8 @@ export function NotionCalendarPage() {
                 key={mode}
                 onClick={() => setView(mode)}
                 title={label}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium transition-colors ${
+                aria-pressed={view === mode}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[13px] font-medium transition-colors ${
                   view === mode
                     ? "bg-background shadow-sm text-foreground"
                     : "text-foreground/50 hover:text-foreground"
@@ -958,7 +969,7 @@ export function NotionCalendarPage() {
           {/* New event */}
           <button
             onClick={() => openNewEvent(today)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2383e2] hover:bg-[#1a73d8] text-white text-[12px] font-medium transition-colors shadow-sm"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2383e2] hover:bg-[#1a73d8] text-white text-[13px] font-medium transition-colors shadow-sm"
           >
             <Plus className="h-3.5 w-3.5" />
             New event

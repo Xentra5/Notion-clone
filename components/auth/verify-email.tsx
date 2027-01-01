@@ -27,11 +27,11 @@ export function VerifyEmail({ onVerified }: { onVerified: () => void }) {
   }
 
   return (
-    <div className="space-y-3 rounded-xl border p-4 text-sm">
+    <div className="space-y-2 rounded-xl border border-border bg-card p-3 text-[13px] leading-5">
       <p role="status">{message}</p>
-      <button disabled={busy} className="underline" onClick={() => submit("")}>Send code</button>
+      <button disabled={busy} className="font-medium text-blue-700 dark:text-blue-400 hover:underline" onClick={() => submit("")}>Send code</button>
       <div className="flex gap-2">
-        <input className="min-w-0 flex-1 rounded border p-2" aria-label="Email verification code"
+        <input className="min-w-0 flex-1 rounded-md border bg-field px-2 py-1.5 tabular-nums" aria-label="Email verification code"
           autoComplete="one-time-code" inputMode="numeric" maxLength={6} placeholder="6-digit code"
           value={code} onChange={event => setCode(event.target.value.replace(/\D/g, ""))} />
         <button className="rounded bg-blue-600 px-3 text-white disabled:opacity-50"

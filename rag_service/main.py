@@ -2206,7 +2206,16 @@ CRITICAL EXECUTION RULES:
             and _is_failed_tool_output(tc.get("output"))
             and tc.get("tool") not in succeeded_tools
         ]
-        if unresolved_failures:
+        if unresolved_failures and all(
+            tc["tool"] in {"create_page", "update_page"}
+            and str(tc.get("output", "")).startswith(("Error: approval required", "Error: this action is disabled"))
+            for tc in unresolved_failures
+        ):
+            answer_text = (
+                "**Page change needs approval.** Open Permissions and enable "
+                "**Create and edit pages**, then select **Retry** and confirm the request."
+            )
+        elif unresolved_failures:
             failure_lines = "\n".join(
                 f"- `{tc['tool']}` failed: {tc['output']}" for tc in unresolved_failures[-3:]
             )

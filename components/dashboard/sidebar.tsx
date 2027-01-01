@@ -166,11 +166,11 @@ function PageTreeNode({
                 if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
                 if (e.key === "Escape") { e.preventDefault(); setRenamingPageId(null); }
               }}
-              className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-[11px] outline-none font-normal text-foreground shadow-sm"
+              className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-sm outline-none font-normal text-foreground shadow-sm"
             />
           ) : (
             <span
-              className="truncate text-[11px] flex-1"
+              className="truncate text-sm flex-1"
               onDoubleClick={(e) => onBeginRename(e, page)}
               title={page.title}
             >
@@ -224,27 +224,27 @@ function PageTreeNode({
           style={{ top: moveMenuPos.top, left: Math.min(moveMenuPos.left, window.innerWidth - 225) }}
           onMouseDown={(e) => e.stopPropagation()}
         >
-          <p className="px-2 py-1 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider truncate">
+          <p className="px-2 py-1 text-xs font-semibold text-muted-foreground uppercase tracking-wider truncate">
             Move &quot;{page.title}&quot; intoâ€¦
           </p>
           {/* "Move to top level" shown only if this page is already nested */}
           {page.parentPageId && (
             <button
               onClick={() => { onMoveInto(page._id, null); setMoveMenuPos(null); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-[11px] text-foreground transition font-medium"
+              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-sm text-foreground transition font-medium"
             >
               <span>📁</span>
               <span>↑ Move to top level</span>
             </button>
           )}
           {candidateParents.length === 0 && !page.parentPageId && (
-            <p className="px-2 py-2 text-[11px] text-muted-foreground italic">No other pages available.</p>
+            <p className="px-2 py-2 text-sm text-muted-foreground italic">No other pages available.</p>
           )}
           {candidateParents.map((p) => (
             <button
               key={p._id}
               onClick={() => { onMoveInto(page._id, p._id); setMoveMenuPos(null); }}
-              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-[11px] text-foreground transition"
+              className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-accent text-sm text-foreground transition"
             >
               <PageIcon icon={p.icon} className="w-4 h-4 text-xs shrink-0" />
               <span className="truncate flex-1">{p.title}</span>
@@ -565,7 +565,7 @@ export function Sidebar({ activePage }: SidebarProps) {
   }, [newMenuOpen]);
 
   return (
-    <aside className="w-60 bg-sidebar border-r border-sidebar-border flex flex-col h-full text-sidebar-foreground select-none text-xs font-sans shrink-0">
+    <aside className="w-64 bg-sidebar border-r border-sidebar-border flex flex-col h-full text-sidebar-foreground select-none text-sm font-ui shrink-0">
       {/* Workspace Switcher Header */}
       <div className="relative p-2 border-b border-sidebar-border">
         <button
@@ -589,7 +589,7 @@ export function Sidebar({ activePage }: SidebarProps) {
               </span>
             )}
           </div>
-          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground shrink-0 transition" />
+          <ChevronDown className="h-4 w-4 text-muted-foreground group-hover:text-foreground shrink-0 transition" />
         </button>
 
         {/* Workspace Dropdown */}
@@ -605,13 +605,13 @@ export function Sidebar({ activePage }: SidebarProps) {
                   {session?.user?.plan === "ultimate" ? "Business" : session?.user?.plan === "pro" ? "Pro" : "Free"}
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">{session?.user?.email || "user@notion.so"}</p>
+              <p className="text-sm text-muted-foreground truncate">{session?.user?.email || "user@notion.so"}</p>
             </div>
             <button
               onClick={() => signOut({ callbackUrl: "/login" })}
               className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-accent text-red-600 dark:text-red-400 hover:text-red-500 dark:hover:text-red-300 transition text-xs font-medium"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-4 w-4" />
               <span>Log out</span>
             </button>
           </div>
@@ -657,7 +657,7 @@ export function Sidebar({ activePage }: SidebarProps) {
           <div className="space-y-1">
             <button
               onClick={() => toggleSection("starred")}
-              className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+              className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
             >
               <span className="flex items-center gap-1.5">
                 <Star className="h-3 w-3 fill-amber-500 text-amber-500" />
@@ -685,7 +685,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                     >
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <PageIcon icon={page.icon} className="w-4 h-4 text-sm shrink-0" />
-                        <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
+                        <span title={page.title} className="truncate text-sm flex-1">{page.title}</span>
                       </div>
                       <button
                         onClick={async (e) => {
@@ -716,7 +716,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("meetings")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span>Meetings</span>
             {expandedSections.meetings ? (
@@ -736,20 +736,20 @@ export function Sidebar({ activePage }: SidebarProps) {
                   <div className="h-4 w-4 rounded bg-[#0078df] flex items-center justify-center shrink-0">
                     <Calendar className="h-2.5 w-2.5 text-white" />
                   </div>
-                  <span className="font-semibold text-foreground text-[11px] group-hover:text-blue-500 transition">
+                  <span className="font-semibold text-foreground text-sm group-hover:text-blue-500 transition">
                     Connect your calendar
                   </span>
                 </div>
-                <p className="text-[10px] text-muted-foreground leading-snug">
+                <p className="text-xs text-muted-foreground leading-snug">
                   See all your events and start meeting notes for them.
                 </p>
               </div>
 
               <button
                 onClick={handleNewMeetingNote}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
+                className="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-sm"
               >
-                <Plus className="h-3.5 w-3.5 text-muted-foreground" />
+                <Plus className="h-4 w-4 text-muted-foreground" />
                 <span>New AI meeting note</span>
               </button>
 
@@ -766,8 +766,8 @@ export function Sidebar({ activePage }: SidebarProps) {
                       }`}
                   >
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <Mic className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-                      <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
+                      <Mic className="h-4 w-4 shrink-0 text-blue-500" />
+                      <span title={page.title} className="truncate text-sm flex-1">{page.title}</span>
                     </div>
                     <button
                       onClick={(e) => handleDeletePage(e, page._id)}
@@ -787,7 +787,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("recents")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span>Recents</span>
             {expandedSections.recents ? (
@@ -832,11 +832,11 @@ export function Sidebar({ activePage }: SidebarProps) {
                               setRenamingPageId(null);
                             }
                           }}
-                          className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-[11px] outline-none font-normal text-foreground shadow-sm"
+                          className="min-w-0 w-full bg-background border border-primary rounded px-1.5 py-0.5 text-sm outline-none font-normal text-foreground shadow-sm"
                         />
                       ) : (
                         <span
-                          className="truncate text-[11px] flex-1"
+                          className="truncate text-sm flex-1"
                           onDoubleClick={(e) => beginRename(e, page)}
                           title={page.title}
                         >
@@ -856,7 +856,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                   </div>
                 ))}
               {pages.length === 0 && (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground">No recent pages</p>
+                <p className="px-2 py-1 text-sm text-muted-foreground">No recent pages</p>
               )}
             </div>
           )}
@@ -866,7 +866,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("agents")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span>AI Assistant</span>
             {expandedSections.agents ? (
@@ -879,10 +879,15 @@ export function Sidebar({ activePage }: SidebarProps) {
           {expandedSections.agents && (
             <div className="space-y-0.5">
               <button
-                onClick={() => router.push("/dashboard/agent")}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
+                onClick={() => {
+                  if (pathname === "/dashboard/agent") {
+                    window.dispatchEvent(new Event("agent:new-chat"));
+                    if (window.matchMedia("(max-width: 767px)").matches) useWorkspaceStore.getState().closeSidebar();
+                  } else router.push("/dashboard/agent");
+                }}
+                className="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-sm"
               >
-                <Plus className="h-3.5 w-3.5 text-muted-foreground" />
+                <Plus className="h-4 w-4 text-muted-foreground" />
                 <span>New Agent chat</span>
               </button>
               <button
@@ -893,7 +898,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                   }`}
               >
                 <AnimatedBotLogo size="xs" />
-                <span className="text-[11px] font-medium">Workspace Agent</span>
+                <span className="text-sm font-medium">Workspace Agent</span>
               </button>
             </div>
           )}
@@ -904,7 +909,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("private")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span>Private</span>
             {expandedSections.private ? (
@@ -938,15 +943,15 @@ export function Sidebar({ activePage }: SidebarProps) {
                   />
                 ))}
               {pages.length === 0 && (
-                <p className="px-2 py-1 text-[11px] text-muted-foreground">No pages yet</p>
+                <p className="px-2 py-1 text-sm text-muted-foreground">No pages yet</p>
               )}
               <button
                 onClick={handleNewPage}
                 disabled={isCreating}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px] disabled:opacity-50"
+                className="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-sm disabled:opacity-50"
               >
-                <Plus className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="text-[11px]">{isCreating ? "Creating..." : "Add new"}</span>
+                <Plus className="h-4 w-4 text-muted-foreground" />
+                <span className="text-sm">{isCreating ? "Creating..." : "Add new"}</span>
               </button>
             </div>
           )}
@@ -956,7 +961,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("shared")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span className="flex items-center gap-1.5">
               <Users className="h-3 w-3" />
@@ -975,7 +980,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                 <div role="status" aria-label="Loading shared pages" aria-busy="true" className="space-y-1 py-1">
                   {[0, 1, 2].map((item) => (
                     <div key={item} className="flex items-center gap-2 px-2 py-1.5">
-                      <Skeleton className="h-3.5 w-3.5 shrink-0 rounded-sm" />
+                      <Skeleton className="h-4 w-4 shrink-0 rounded-sm" />
                       <Skeleton className={`h-3 ${item === 1 ? "w-2/3" : "w-4/5"}`} />
                     </div>
                   ))}
@@ -991,8 +996,8 @@ export function Sidebar({ activePage }: SidebarProps) {
                     }`}
                 >
                   <div className="flex items-center gap-2 min-w-0 flex-1">
-                    <Users className="h-3.5 w-3.5 shrink-0 text-blue-500" />
-                    <span title={page.title} className="truncate text-[11px] flex-1">{page.title}</span>
+                    <Users className="h-4 w-4 shrink-0 text-blue-500" />
+                    <span title={page.title} className="truncate text-sm flex-1">{page.title}</span>
                   </div>
                   <span
                     title={`Shared by ${page.sharedBy || page.sharedByEmail}`}
@@ -1003,7 +1008,7 @@ export function Sidebar({ activePage }: SidebarProps) {
                 </div>
               ))}
               {!isLoadingShared && sharedPages.length === 0 && sharedPagesError && (
-                <div className="px-2 py-2 text-[11px] text-muted-foreground">
+                <div className="px-2 py-2 text-sm text-muted-foreground">
                   <p>{sharedPagesError}</p>
                   <button
                     onClick={() => void loadSharedPages()}
@@ -1015,15 +1020,15 @@ export function Sidebar({ activePage }: SidebarProps) {
               )}
               {needsVerification && <VerifyEmail onVerified={loadSharedPages} />}
               {!needsVerification && !isLoadingShared && hasLoadedSharedPages && !sharedPagesError && sharedPages.length === 0 && (
-                <p className="px-2 py-2 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="px-2 py-2 text-sm leading-relaxed text-muted-foreground">
                   No pages shared with you yet.
                 </p>
               )}
               <button
                 onClick={() => window.dispatchEvent(new CustomEvent("open-share-modal"))}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-[11px]"
+                className="w-full flex items-center gap-2 px-2 py-2 rounded-lg hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left text-sm"
               >
-                <Plus className="h-3.5 w-3.5" />
+                <Plus className="h-4 w-4" />
                 <span>Invite collaborator</span>
               </button>
             </div>
@@ -1035,7 +1040,7 @@ export function Sidebar({ activePage }: SidebarProps) {
         <div className="space-y-1">
           <button
             onClick={() => toggleSection("apps")}
-            className="w-full flex items-center justify-between px-1 text-[11px] font-semibold text-sidebar-foreground/80 hover:text-foreground transition text-left"
+            className="w-full flex items-center justify-between px-1 text-xs font-semibold text-muted-foreground hover:text-foreground transition text-left"
           >
             <span>Notion apps</span>
             {expandedSections.apps ? (
@@ -1052,14 +1057,14 @@ export function Sidebar({ activePage }: SidebarProps) {
                 className={`w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left ${pathname === "/dashboard/calendar" ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium" : ""
                   }`}
               >
-                <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                <Calendar className="h-4 w-4 text-muted-foreground" />
                 <span className="truncate">Notion Calendar</span>
               </button>
               <button
                 onClick={() => toast.info("Notion Desktop app launcher initialized")}
                 className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
               >
-                <Monitor className="h-3.5 w-3.5 text-muted-foreground" />
+                <Monitor className="h-4 w-4 text-muted-foreground" />
                 <span className="truncate">Notion Desktop</span>
               </button>
             </div>
@@ -1072,35 +1077,35 @@ export function Sidebar({ activePage }: SidebarProps) {
             onClick={() => { setUtilityPage(null); router.push("/dashboard/library"); }}
             className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
           >
-            <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+            <BookOpen className="h-4 w-4 text-muted-foreground" />
             <span>Library</span>
           </button>
           <button
             onClick={() => { setUtilityPage(null); router.push("/dashboard/tasks"); }}
             className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
           >
-            <CheckSquare className="h-3.5 w-3.5 text-muted-foreground" />
+            <CheckSquare className="h-4 w-4 text-muted-foreground" />
             <span>My Tasks</span>
           </button>
           <button
             onClick={() => { setUtilityPage(null); router.push("/dashboard/templates"); }}
             className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
           >
-            <ShoppingBag className="h-3.5 w-3.5 text-muted-foreground" />
+            <ShoppingBag className="h-4 w-4 text-muted-foreground" />
             <span>Marketplace</span>
           </button>
           <button
             onClick={() => { setUtilityPage(null); router.push("/dashboard/help"); }}
             className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
           >
-            <HelpCircle className="h-3.5 w-3.5 text-muted-foreground" />
+            <HelpCircle className="h-4 w-4 text-muted-foreground" />
             <span>Help</span>
           </button>
           <button
             onClick={openTrash}
             className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground hover:text-sidebar-accent-foreground transition text-left"
           >
-            <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+            <Trash2 className="h-4 w-4 text-muted-foreground" />
             <span>Trash</span>
           </button>
         </div>
@@ -1110,10 +1115,10 @@ export function Sidebar({ activePage }: SidebarProps) {
       {session?.user?.plan !== "pro" && session?.user?.plan !== "ultimate" && (
         <div className="mx-2 mb-2 p-3 bg-neutral-900/70 hover:bg-neutral-900/90 border border-neutral-800 rounded-xl text-xs text-neutral-300 transition flex flex-col gap-2 shadow-sm">
           <div className="flex items-center gap-1.5 font-semibold text-white">
-            <Sparkles className="h-3.5 w-3.5 text-zinc-300" />
+            <Sparkles className="h-4 w-4 text-zinc-300" />
             <span>Notion Pro</span>
           </div>
-          <p className="text-[10px] text-neutral-400 leading-normal">
+          <p className="text-xs text-neutral-400 leading-normal">
             Unlock unlimited Notion Agent, calendar sync, and workspace tools.
           </p>
           <button
@@ -1131,9 +1136,9 @@ export function Sidebar({ activePage }: SidebarProps) {
           onClick={() => setNewMenuOpen(!newMenuOpen)}
           className="flex-1 flex items-center gap-2 bg-neutral-100 hover:bg-neutral-200 dark:bg-[#242424] dark:hover:bg-[#2d2d2d] border border-border text-foreground px-3 py-2 rounded-xl text-xs font-semibold transition shadow-sm group"
         >
-          <Sparkles className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400 fill-purple-500/20 group-hover:rotate-12 transition-transform" />
+          <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-400 fill-purple-500/20 group-hover:rotate-12 transition-transform" />
           <span className="truncate">New</span>
-          <span className="text-[10px] text-muted-foreground ml-auto font-mono">ctrl+o</span>
+          <span className="text-xs text-muted-foreground ml-auto font-mono">ctrl+o</span>
         </button>
 
         {/* New Item Popup Menu */}
@@ -1150,7 +1155,7 @@ export function Sidebar({ activePage }: SidebarProps) {
               <FileText className="h-4 w-4 text-muted-foreground" />
               <div>
                 <div>Page</div>
-                <div className="text-[10px] text-muted-foreground font-normal">Create a new blank page</div>
+                <div className="text-xs text-muted-foreground font-normal">Create a new blank page</div>
               </div>
             </button>
             <button
@@ -1163,7 +1168,7 @@ export function Sidebar({ activePage }: SidebarProps) {
               <Sparkles className="h-4 w-4 text-purple-500" />
               <div>
                 <div>Chat</div>
-                <div className="text-[10px] text-muted-foreground font-normal">Open Notion AI assistant</div>
+                <div className="text-xs text-muted-foreground font-normal">Open Notion AI assistant</div>
               </div>
             </button>
             <button
@@ -1173,7 +1178,7 @@ export function Sidebar({ activePage }: SidebarProps) {
               <Mic className="h-4 w-4 text-blue-500" />
               <div>
                 <div>AI Meeting Note</div>
-                <div className="text-[10px] text-muted-foreground font-normal">Record meeting with microphone</div>
+                <div className="text-xs text-muted-foreground font-normal">Record meeting with microphone</div>
               </div>
             </button>
           </div>
